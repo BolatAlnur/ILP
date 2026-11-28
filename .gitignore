@@ -1,5 +1,7 @@
 node_modules
 server/node_modules
+server/.model-cache
 dist
 .env
+server/.env
 .DS_Store

@@ -6,6 +6,7 @@ const NAV_ITEMS = [
   { id: 'audio', label: 'Audio Support' },
   { id: 'visual', label: 'Visual Tools' },
   { id: 'library', label: 'Study Library (CRUD)' },
+  { id: 'words', label: 'Word Helper' },
   { id: 'about', label: 'About & Team' },
   { id: 'auth', label: 'Account / Sign In' },
 ];

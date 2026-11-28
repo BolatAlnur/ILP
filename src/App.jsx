@@ -1,8 +1,10 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import Header from './components/Header';
 import HeroSection from './components/HeroSection';
 import FeatureCard from './components/FeatureCard';
 import StudyMaterialLibrary from './components/StudyMaterialLibrary';
+import WordHelper from './components/WordHelper';
+import AiSimplifier from './components/AiSimplifier';
 import AuthForm from './components/AuthForm';
 import Footer from './components/Footer';
 
@@ -11,10 +13,10 @@ const CORE_FEATURES = [
     id: 'feat-simplification',
     title: 'AI Text Simplification',
     description:
-      'Transforms dense academic journal paragraphs into structured, plain-language bullet points and tiered reading levels powered by Google Gemini.',
-    badge: 'Cognitive Load Reduction',
+      'Transforms dense academic paragraphs and study library modules into clear, plain-language summaries powered by our backend Transformers.js / Hugging Face AI service.',
+    badge: 'Backend AI Feature',
     icon: '/images/text-simplification-diagram.svg',
-    ctaLabel: 'Explore Text Simplification',
+    ctaLabel: 'Open AI Simplifier',
     targetPage: 'simplification'
   },
   {
@@ -49,54 +51,57 @@ const CORE_FEATURES = [
   }
 ];
 
-const SIMPLIFICATION_TIERS = {
-  original: {
-    label: 'Original Academic Text (High Lexical Density)',
-    readingEase: 'Flesch-Kincaid Grade 16 (Graduate)',
-    text: 'Phonological processing deficits in neurodivergent populations frequently manifest as attenuated orthographic-to-phonological mapping efficiency, thereby escalating extraneous working memory taxation during timed comprehension assessments.',
-    takeaways: [
-      'Uses complex multi-syllabic clinical terminology.',
-      'Long subordinate clauses increase eye-tracking regressions.',
-      'High cognitive load leaves less working memory for core concepts.'
-    ]
-  },
-  intermediate: {
-    label: 'Tier 2: Guided University Summary (Balanced)',
-    readingEase: 'Flesch-Kincaid Grade 10 (Standard Undergrad)',
-    text: 'Students with dyslexia often spend extra mental energy connecting written letters to speech sounds. During timed exams, this extra decoding effort can overload working memory and slow down reading comprehension.',
-    takeaways: [
-      'Preserves academic accuracy while splitting dense clauses.',
-      'Highlights the cause-and-effect link between decoding and working memory.',
-      'Ideal for lecture preparation and seminar discussion.'
-    ]
-  },
-  essential: {
-    label: 'Tier 1: Plain-Language Core Concept (Fast Scan)',
-    readingEase: 'Flesch-Kincaid Grade 7 (Quick Overview)',
-    text: 'Matching letters to sounds takes extra brainpower for readers with dyslexia. When text is clearer and shorter, students can focus on understanding the big ideas instead of getting stuck on long words.',
-    takeaways: [
-      'Short, direct sentences with familiar everyday vocabulary.',
-      'Eliminates passive voice and nested clauses.',
-      'Best for quick pre-reading before diving into technical chapters.'
-    ]
-  }
-};
-
 export default function App() {
   const [activePage, setActivePage] = useState('home');
   const [paperTint, setPaperTint] = useState('cream');
-  const [selectedTier, setSelectedTier] = useState('intermediate');
   const [playbackSpeed, setPlaybackSpeed] = useState('1.0x');
   const [activeHighlightIndex, setActiveHighlightIndex] = useState(2);
   const [lineSpacingDemo, setLineSpacingDemo] = useState('1.8');
+  const [selectedMaterialForAi, setSelectedMaterialForAi] = useState(null);
+  const [selectedWordForLookup, setSelectedWordForLookup] = useState('');
 
   // Homepage quick feedback form state
   const [feedback, setFeedback] = useState({ name: '', role: 'Student', message: '' });
   const [feedbackSent, setFeedbackSent] = useState(false);
 
+  // Subtle live Express backend status check
+  const [backendStatus, setBackendStatus] = useState('checking');
+
+  useEffect(() => {
+    let isMounted = true;
+    async function checkBackendStatus() {
+      try {
+        const res = await fetch('http://localhost:3000/api/status');
+        if (!res.ok) throw new Error('Status check failed');
+        const data = await res.json();
+        if (isMounted) {
+          setBackendStatus(data.status === 'ok' ? 'online' : 'offline');
+        }
+      } catch {
+        if (isMounted) {
+          setBackendStatus('offline');
+        }
+      }
+    }
+    checkBackendStatus();
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
   const handleNavigate = (pageId) => {
     setActivePage(pageId);
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleSimplifyMaterial = (material) => {
+    setSelectedMaterialForAi(material);
+    handleNavigate('simplification');
+  };
+
+  const handleLookupWord = (word) => {
+    setSelectedWordForLookup(word);
+    handleNavigate('words');
   };
 
   const handleFeedbackSubmit = (e) => {
@@ -126,15 +131,40 @@ export default function App() {
         activePage={activePage}
         onNavigate={handleNavigate}
         paperTint={paperTint}
-        onTintChange={setPaperTint}
+        onChangePaperTint={setPaperTint}
       />
 
       <main className="container" id="main-content">
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'flex-end',
+            marginTop: '0.75rem',
+            marginBottom: '-0.25rem'
+          }}
+        >
+          <span
+            className={`badge ${
+              backendStatus === 'online'
+                ? 'badge-success'
+                : backendStatus === 'offline'
+                ? 'badge-warning'
+                : 'badge-neutral'
+            }`}
+            title="Live status from GET http://localhost:3000/api/status"
+          >
+            {backendStatus === 'online'
+              ? 'Backend API: Online (Port 3000)'
+              : backendStatus === 'offline'
+              ? 'Backend API: Offline (Start /server)'
+              : 'Backend API: Checking...'}
+          </span>
+        </div>
         {/* ==================== 1. HOME VIEW ==================== */}
         {activePage === 'home' && (
           <div>
             <HeroSection
-              badgeText="Inclusive University Learning Platform &bull; Lab 4 React Edition"
+              badgeText="Inclusive University Learning Platform &bull; Lab 6: REST API + External API + AI"
               title="Accessible Study Materials for Learners with Dyslexia"
               subtitle="LexiLearn reduces visual crowding and cognitive overload by combining warm dyslexia-friendly typography, AI-powered text simplification, and synchronized audio explanations."
               onNavigate={handleNavigate}
@@ -287,100 +317,12 @@ export default function App() {
           </div>
         )}
 
-        {/* ==================== 2. AI SIMPLIFICATION VIEW ==================== */}
+        {/* ==================== 2. AI SIMPLIFICATION VIEW (Part 3 AI Feature) ==================== */}
         {activePage === 'simplification' && (
-          <div>
-            <section className="hero-section">
-              <div className="hero-grid">
-                <div className="hero-content">
-                  <span className="hero-badge">Lead Author: Usser Aidana &bull; Powered by Google Gemini</span>
-                  <h1>AI Text Simplification Engine</h1>
-                  <p className="hero-lead">
-                    Switch between three reading complexity tiers in real time. Our Gemini-powered
-                    prompt pipeline restructures dense academic prose into digestible sentences while
-                    preserving technical definitions required for university exams.
-                  </p>
-                </div>
-                <div className="hero-visual">
-                  <img
-                    src="/images/text-simplification-diagram.svg"
-                    alt="Diagram showing dense academic text converted into structured simplified tiers"
-                    width="480"
-                    height="340"
-                  />
-                </div>
-              </div>
-            </section>
-
-            <section className="section-block">
-              <div className="section-header">
-                <div>
-                  <span className="section-tag">Interactive React State Preview</span>
-                  <h2>Compare Reading Complexity Tiers</h2>
-                </div>
-                <div className="cta-group" style={{ marginTop: 0 }}>
-                  <button
-                    type="button"
-                    className={`btn btn-sm ${
-                      selectedTier === 'original' ? 'btn-primary' : 'btn-outline'
-                    }`}
-                    onClick={() => setSelectedTier('original')}
-                  >
-                    Original Academic
-                  </button>
-                  <button
-                    type="button"
-                    className={`btn btn-sm ${
-                      selectedTier === 'intermediate' ? 'btn-primary' : 'btn-outline'
-                    }`}
-                    onClick={() => setSelectedTier('intermediate')}
-                  >
-                    Tier 2: Guided Summary
-                  </button>
-                  <button
-                    type="button"
-                    className={`btn btn-sm ${
-                      selectedTier === 'essential' ? 'btn-primary' : 'btn-outline'
-                    }`}
-                    onClick={() => setSelectedTier('essential')}
-                  >
-                    Tier 1: Plain Language
-                  </button>
-                </div>
-              </div>
-
-              <div className="form-panel">
-                <div className="card-badges">
-                  <span className="badge badge-primary">
-                    {SIMPLIFICATION_TIERS[selectedTier].label}
-                  </span>
-                  <span className="badge badge-secondary">
-                    {SIMPLIFICATION_TIERS[selectedTier].readingEase}
-                  </span>
-                </div>
-                <blockquote
-                  style={{
-                    fontSize: '1.18rem',
-                    lineHeight: '1.85',
-                    padding: '1.25rem',
-                    background: 'var(--bg-elevated)',
-                    borderLeft: '5px solid var(--brand-primary)',
-                    borderRadius: 'var(--radius-sm)',
-                    margin: '1rem 0'
-                  }}
-                >
-                  {SIMPLIFICATION_TIERS[selectedTier].text}
-                </blockquote>
-
-                <h3>Why This Tier Works:</h3>
-                <ul className="feature-list">
-                  {SIMPLIFICATION_TIERS[selectedTier].takeaways.map((point, idx) => (
-                    <li key={idx}>{point}</li>
-                  ))}
-                </ul>
-              </div>
-            </section>
-          </div>
+          <AiSimplifier
+            initialMaterial={selectedMaterialForAi}
+            onLookupWord={handleLookupWord}
+          />
         )}
 
         {/* ==================== 3. AUDIO SUPPORT VIEW ==================== */}
@@ -588,7 +530,15 @@ export default function App() {
         )}
 
         {/* ==================== 5. STUDY LIBRARY (CRUD) VIEW ==================== */}
-        {activePage === 'library' && <StudyMaterialLibrary onNavigate={handleNavigate} />}
+        {activePage === 'library' && (
+          <StudyMaterialLibrary
+            onNavigate={handleNavigate}
+            onSimplifyMaterial={handleSimplifyMaterial}
+          />
+        )}
+
+        {/* ==================== WORD HELPER (external API) ==================== */}
+        {activePage === 'words' && <WordHelper initialWord={selectedWordForLookup} />}
 
         {/* ==================== 6. ABOUT & TEAM VIEW ==================== */}
         {activePage === 'about' && (

@@ -1,25 +1,27 @@
-# LexiLearn — Inclusive Learning Platform for Dyslexia (Lab 6: REST API + External API)
+# LexiLearn — Inclusive Learning Platform for Dyslexia (Lab 6: REST API + External API + AI)
 
 **Authors:**
 - **Bolat Alnur** — Homepage Architecture, `Header.jsx`, `HeroSection.jsx`, & Dyslexia Visual Comfort Tools
-- **Usser Aidana** — AI Text Simplification Engine, `FeatureCard.jsx`, & `AuthForm.jsx` (Registration/Login Validation)
+- **Usser Aidana** — AI Text Simplification Engine (`server/aiService.js`, `AiSimplifier.jsx`), `FeatureCard.jsx`, & `AuthForm.jsx`
 - **Nurbol Halyk** — AI Audio Explanations, `StudyMaterialCard.jsx`, `StudyMaterialLibrary.jsx` (Express API CRUD), & `Footer.jsx`
 
 ---
 
-## Lab 6 — REST API & External Public API (branch `lab6`)
+## Lab 6 — REST API, External Public API & AI Integration (branch `lab6`)
 
 ### Part 1 — Own REST API (`server/server.js`)
-New/extended endpoints on top of Lab 5 (validation + clear status codes: `200`, `201`, `400`, `404`, `502`, `504`):
+New/extended endpoints on top of Lab 5 (validation + clear status codes: `200`, `201`, `400`, `404`, `502`, `503`, `504`):
 
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
 | `PATCH` | `/api/materials/:id` | Partial update (e.g. toggle `audioAvailable`); `400` on invalid fields / empty body, `404` if not found |
 | `GET` | `/api/words/suggestions` | Hard words (8+ letters) extracted from our study material titles |
 | `GET` | `/api/words/:word` | Dictionary lookup through the external API (see Part 2) |
+| `GET` | `/api/ai/info` | Safe public metadata about the configured backend AI provider and model (never exposes tokens) |
+| `POST` | `/api/ai/simplify` | AI study text simplification / summarization / explanation connected to Study Library materials or user input (see Part 3) |
 
 Also: invalid word -> `400`, unknown `/api/*` route -> JSON `404`, malformed JSON body -> `400`, `readingLevel` must be Beginner / Intermediate / Advanced.
-The frontend calls: `GET /api/status`, `GET/POST/PUT/PATCH/DELETE /api/materials`, `GET /api/words/suggestions`, `GET /api/words/:word`.
+The frontend calls: `GET /api/status`, `GET/POST/PUT/PATCH/DELETE /api/materials`, `GET /api/words/suggestions`, `GET /api/words/:word`, `GET /api/ai/info`, `POST /api/ai/simplify`.
 
 ### Part 2 — External public API
 - **API:** Free Dictionary API — `https://api.dictionaryapi.dev/api/v2/entries/en/<word>` (no key required).
@@ -27,24 +29,41 @@ The frontend calls: `GET /api/status`, `GET/POST/PUT/PATCH/DELETE /api/materials
 - **Backend:** `server/dictionaryService.js` calls the API (6 s timeout, 10 min in-memory cache) and returns only `word`, `phonetic`, `audio`, up to 3 `meanings` (2 definitions + synonyms each) and `sourceUrl`.
 - **Frontend:** `src/components/WordHelper.jsx` (tab **Word Helper**) shows loading, success and error states.
 
+### Part 3 — AI Feature (Dyslexia-Friendly Study Text Simplifier)
+- **What it does:** Simplifies, summarizes, or explains dense academic passages from our **Study Library** modules (or custom student-pasted text) into clearer, scannable sentences with word-count metrics and clickable hard words linked directly to **Word Helper**.
+- **Approved AI option & model:**
+  - **Default (`AI_PROVIDER=transformers`):** **Transformers.js** (`@huggingface/transformers`) running **`Xenova/LaMini-Flan-T5-77M`** (`text2text-generation`, quantized `q8`) locally on the Express backend with automatic pure-WASM fallback (`onnxruntime-web`) and disk caching in `server/.model-cache/`. Requires no API token out of the box.
+  - **Optional hosted mode (`AI_PROVIDER=huggingface`):** **Hugging Face Hosted Inference API** (`https://router.huggingface.co/hf-inference/models/<AI_MODEL>`) authenticated via `HF_API_TOKEN` stored strictly in `server/.env` (never exposed in React source code).
+- **Backend:** `server/aiService.js` + `POST /api/ai/simplify` and `GET /api/ai/info` in `server/server.js`, with payload validation in `server/validators.js` (`20–2000` chars or valid `materialId`, allowed modes: `simplify`, `summarize`, `explain`, 10-minute in-memory cache).
+- **Frontend:** `src/components/AiSimplifier.jsx` (tab **AI Simplification**, also reachable via **AI Simplify** on any card in **Study Library**) shows loading, success, and error states.
+
 ### Environment variables (`server/.env`, copy from `server/.env.example`)
 | Variable | Default | Purpose |
 | :--- | :--- | :--- |
-| `PORT` | `3000` | Express port |
+| `PORT` | `3000` | Express server port |
 | `CORS_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Allowed frontend origins |
-| `DICTIONARY_API_URL` | `https://api.dictionaryapi.dev/api/v2/entries/en` | External API base URL |
-| `EXTERNAL_API_TIMEOUT_MS` | `6000` | Timeout for the external request |
+| `DICTIONARY_API_URL` | `https://api.dictionaryapi.dev/api/v2/entries/en` | External Free Dictionary API base URL |
+| `EXTERNAL_API_TIMEOUT_MS` | `6000` | Timeout (ms) for external dictionary requests |
+| `AI_PROVIDER` | `transformers` | AI backend: `transformers` (local Transformers.js) or `huggingface` (HF hosted inference) |
+| `AI_MODEL` | `Xenova/LaMini-Flan-T5-77M` | Model ID used by Transformers.js (or HF Inference, e.g. `facebook/bart-large-cnn`) |
+| `AI_TIMEOUT_MS` | `30000` | Timeout (ms) for hosted AI requests |
+| `HF_API_TOKEN` | *(empty)* | Hugging Face access token (only needed if `AI_PROVIDER=huggingface`; kept strictly in `server/.env`, git-ignored) |
 
-No secrets are needed for this API; `.env` is git-ignored.
+All secrets remain strictly on the backend in `server/.env` (git-ignored) and are never referenced in React.
 
 ### Demo steps
-1. `cd server && cp .env.example .env && npm install && npm start`
-2. In another terminal: `npm install && npm run dev`, open `http://localhost:5173`.
-3. Open **Word Helper**, click a suggested word (or type `respiration`) -> external API request.
-4. Open **Study Library**, click **Audio on/off** on a card -> `PATCH` request.
-5. Error state: stop the backend, or search `asdfgh` (404 from the external API).
+1. Backend: `cd server && cp .env.example .env && npm install && npm start` (on Windows PowerShell: `Copy-Item .env.example .env`).
+2. Frontend (in another terminal): `npm install && npm run dev`, then open `http://localhost:5173`.
+3. **External API demo:** Open **Word Helper**, click a suggested word (or type `respiration`) -> calls `GET /api/words/respiration` -> Free Dictionary API.
+4. **AI feature demo:** Open **AI Simplification** (or click **AI Simplify** on any card in **Study Library**), choose a study material & mode (`Simplify`, `Summarize`, or `Explain`), and click **Run AI Adaptation** -> calls `POST /api/ai/simplify` -> returns simplified output, sentence breakdown, and clickable hard words.
+5. **Own REST API (`PATCH`) demo:** Open **Study Library**, click **Audio on/off** on a card -> calls `PATCH /api/materials/:id`.
+6. **Error states:** Submit < 20 characters in **AI Simplification**, search `asdfgh` in **Word Helper** (`404`), or stop the backend server.
 
-Quick check: `curl http://localhost:3000/api/words/respiration`
+Quick CLI checks:
+```bash
+curl http://localhost:3000/api/words/respiration
+curl -X POST http://localhost:3000/api/ai/simplify -H "Content-Type: application/json" -d "{\"materialId\":101,\"mode\":\"simplify\"}"
+```
 
 ---
 
@@ -88,19 +107,22 @@ npm run build
 
 ---
 
-## 3. Project Folder Structure (`ILP-0.05`)
+## 3. Project Folder Structure (`ILP` — branch `lab6`)
 
 ```text
-ILP-0.05/
+ILP/
 ├── index.html                        # Vite entry HTML mounting #root
 ├── package.json                      # React 18 + Vite scripts & dependencies
 ├── vite.config.js                    # Vite React plugin configuration
-├── README.md                         # Server & Client setup guide + API reference
+├── README.md                         # Server & Client setup guide + API & AI reference
 ├── server/
-│   ├── package.json                  # Express & CORS backend dependencies
-│   ├── server.js                     # Express app, logging middleware & REST API routes
-│   ├── data.js                       # Custom CommonJS module with initial study materials
-│   └── validators.js                 # Custom CommonJS module for payload validation
+│   ├── .env.example                  # Backend environment variable template (copy to .env)
+│   ├── package.json                  # Express, CORS, dotenv & @huggingface/transformers
+│   ├── server.js                     # Express app, logging middleware, REST, External & AI routes
+│   ├── data.js                       # Study materials dataset with academic excerpts
+│   ├── validators.js                 # Payload validation for CRUD, PATCH, dictionary & AI endpoints
+│   ├── dictionaryService.js          # Part 2: Free Dictionary API service + cache + timeout
+│   └── aiService.js                  # Part 3: Transformers.js / Hugging Face AI simplification service
 ├── public/
 │   └── images/                       # 6 custom dyslexia-accessible SVG illustrations
 └── src/
@@ -108,11 +130,13 @@ ILP-0.05/
     ├── App.jsx                       # Root state container, API status badge & views
     ├── index.css                     # Dyslexia-accessible stylesheet & @media (max-width: 860px)
     └── components/
-        ├── Header.jsx                # Brand header, 7-tab nav & paper tint switcher
+        ├── Header.jsx                # Brand header, 8-tab nav & paper tint switcher
         ├── HeroSection.jsx           # Reusable hero banner accepting props
         ├── FeatureCard.jsx           # Reusable feature card accepting props
-        ├── StudyMaterialCard.jsx     # Reusable CRUD item card accepting item, onEdit, onDelete
+        ├── StudyMaterialCard.jsx     # Reusable CRUD item card with AI Simplify, Audio toggle, Edit, Delete
         ├── StudyMaterialLibrary.jsx  # React CRUD connected to Express API via fetch() + useEffect
+        ├── WordHelper.jsx            # Part 2: External Free Dictionary API word lookup UI
+        ├── AiSimplifier.jsx          # Part 3: AI study text simplifier / summarizer / explainer UI
         ├── AuthForm.jsx              # 7-field Registration & Login with live validation
         └── Footer.jsx                # Shared 3-column team attribution footer
 ```

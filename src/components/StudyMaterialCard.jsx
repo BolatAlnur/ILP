@@ -1,6 +1,14 @@
 import React from 'react';
 
-export default function StudyMaterialCard({ item, isEditing, onEdit, onDelete, onNavigate }) {
+export default function StudyMaterialCard({
+  item,
+  isEditing,
+  onEdit,
+  onDelete,
+  onToggle,
+  onNavigate,
+  onSimplifyMaterial
+}) {
   const cardClasses = ['card'];
   if (item.isSimplified) {
     cardClasses.push('card-simplified-accent');
@@ -61,10 +69,12 @@ export default function StudyMaterialCard({ item, isEditing, onEdit, onDelete, o
           <button
             type="button"
             className="icon-btn"
-            onClick={() => onNavigate('simplification')}
-            aria-label={`Open ${item.title} in Simplifier`}
+            onClick={() =>
+              onSimplifyMaterial ? onSimplifyMaterial(item) : onNavigate('simplification')
+            }
+            aria-label={`Open ${item.title} in AI Simplifier`}
           >
-            Read
+            AI Simplify
           </button>
           {item.audioAvailable && (
             <button
@@ -78,6 +88,14 @@ export default function StudyMaterialCard({ item, isEditing, onEdit, onDelete, o
           )}
         </div>
         <div className="a11y-controls">
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={() => onToggle(item, 'audioAvailable')}
+            aria-label={`Toggle audio for ${item.title}`}
+          >
+            {item.audioAvailable ? 'Audio off' : 'Audio on'}
+          </button>
           <button
             type="button"
             className="icon-btn"

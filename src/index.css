@@ -819,3 +819,22 @@ main ol {
         align-items: flex-start;
     }
 }
+
+/* Lab 6: status banner variants (used by Study Library and Word Helper) */
+.status-banner.success {
+    background-color: var(--bg-tint-green);
+    color: var(--brand-success);
+    border-color: var(--brand-success);
+}
+
+.status-banner.error {
+    background-color: var(--brand-danger-bg);
+    color: var(--brand-danger);
+    border-color: var(--brand-danger);
+}
+
+.status-banner.info {
+    background-color: var(--bg-accent-soft);
+    color: var(--brand-primary);
+    border-color: var(--brand-primary);
+}
