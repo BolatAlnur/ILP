@@ -17,10 +17,20 @@ const PORT = process.env.PORT || 3000;
 // In-memory store initialized from custom CommonJS module
 let materials = initialMaterials.map((item) => ({ ...item }));
 
-// Middleware: Enable CORS for Vite frontend (http://localhost:5173) and parse JSON
+// Middleware: Enable CORS for Vite frontend (5173 or fallback ports like 5174) and parse JSON
+const allowedOrigins = (process.env.CORS_ORIGINS || 'http://localhost:5173,http://127.0.0.1:5173')
+  .split(',')
+  .map((o) => o.trim())
+  .filter(Boolean);
+
 app.use(
   cors({
-    origin: (process.env.CORS_ORIGINS || 'http://localhost:5173,http://127.0.0.1:5173').split(',')
+    origin(origin, callback) {
+      if (!origin || allowedOrigins.includes(origin) || /^http:\/\/(localhost|127\.0\.0\.1):517\d$/.test(origin)) {
+        return callback(null, true);
+      }
+      return callback(new Error(`Origin ${origin} not allowed by CORS`));
+    }
   })
 );
 app.use(express.json());
