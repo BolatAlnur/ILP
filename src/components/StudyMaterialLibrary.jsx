@@ -1,9 +1,8 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import StudyMaterialCard from './StudyMaterialCard';
+import { API_BASE_URL, apiFetch } from '../api';
 
-const API_BASE_URL = 'http://localhost:3000/api';
-
-export default function StudyMaterialLibrary({ onNavigate, onSimplifyMaterial }) {
+export default function StudyMaterialLibrary({ onNavigate, onSimplifyMaterial, authUser }) {
   const [items, setItems] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [apiError, setApiError] = useState(null);
@@ -19,6 +18,7 @@ export default function StudyMaterialLibrary({ onNavigate, onSimplifyMaterial })
     subject: '',
     readingLevel: '',
     estimatedMinutes: '',
+    excerpt: '',
     isSimplified: true,
     audioAvailable: true
   });
@@ -30,11 +30,7 @@ export default function StudyMaterialLibrary({ onNavigate, onSimplifyMaterial })
     setIsLoading(true);
     setApiError(null);
     try {
-      const response = await fetch(`${API_BASE_URL}/materials`);
-      if (!response.ok) {
-        throw new Error(`Server responded with status ${response.status}`);
-      }
-      const data = await response.json();
+      const data = await apiFetch('/materials', { auth: false });
       setItems(Array.isArray(data) ? data : []);
     } catch (err) {
       console.error('Failed to fetch study materials:', err);
@@ -96,6 +92,7 @@ export default function StudyMaterialLibrary({ onNavigate, onSimplifyMaterial })
       subject: '',
       readingLevel: '',
       estimatedMinutes: '',
+      excerpt: '',
       isSimplified: true,
       audioAvailable: true
     });
@@ -128,6 +125,7 @@ export default function StudyMaterialLibrary({ onNavigate, onSimplifyMaterial })
       subject: formData.subject,
       readingLevel: formData.readingLevel,
       estimatedMinutes: Number(formData.estimatedMinutes),
+      excerpt: formData.excerpt.trim(),
       isSimplified: Boolean(formData.isSimplified),
       audioAvailable: Boolean(formData.audioAvailable)
     };
@@ -135,40 +133,28 @@ export default function StudyMaterialLibrary({ onNavigate, onSimplifyMaterial })
     setIsSubmitting(true);
     try {
       if (editingItem) {
-        const response = await fetch(`${API_BASE_URL}/materials/${editingItem.id}`, {
+        const data = await apiFetch(`/materials/${editingItem.id}`, {
           method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload)
+          body: payload
         });
-
-        const data = await response.json();
-        if (!response.ok) {
-          throw new Error(data.error || 'Failed to update study module.');
-        }
 
         setItems((prev) =>
           prev.map((item) => (String(item.id) === String(editingItem.id) ? data : item))
         );
         setStatusBanner({
           type: 'success',
-          message: `Updated study module "${data.title}" on the Express API.`
+          message: `Updated study module "${data.title}" in SQL database (PUT /api/materials/${editingItem.id}).`
         });
       } else {
-        const response = await fetch(`${API_BASE_URL}/materials`, {
+        const data = await apiFetch('/materials', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload)
+          body: payload
         });
-
-        const data = await response.json();
-        if (!response.ok) {
-          throw new Error(data.error || 'Failed to create study module.');
-        }
 
         setItems((prev) => [data, ...prev]);
         setStatusBanner({
           type: 'success',
-          message: `Created new study module "${data.title}" via POST /api/materials.`
+          message: `Created new study module "${data.title}" in SQL database (POST /api/materials).`
         });
       }
 
@@ -176,9 +162,10 @@ export default function StudyMaterialLibrary({ onNavigate, onSimplifyMaterial })
       resetForm();
     } catch (err) {
       console.error('Error saving study module:', err);
+      const prefix = err.status ? `HTTP ${err.status}: ` : '';
       setStatusBanner({
         type: 'error',
-        message: `Save failed: ${err.message || 'could not connect to backend server'}`
+        message: `Save failed — ${prefix}${err.message || 'could not connect to backend server'}`
       });
     } finally {
       setIsSubmitting(false);
@@ -192,6 +179,7 @@ export default function StudyMaterialLibrary({ onNavigate, onSimplifyMaterial })
       subject: item.subject,
       readingLevel: item.readingLevel,
       estimatedMinutes: String(item.estimatedMinutes),
+      excerpt: item.excerpt || '',
       isSimplified: Boolean(item.isSimplified),
       audioAvailable: Boolean(item.audioAvailable)
     });
@@ -207,14 +195,9 @@ export default function StudyMaterialLibrary({ onNavigate, onSimplifyMaterial })
     if (!target) return;
 
     try {
-      const response = await fetch(`${API_BASE_URL}/materials/${id}`, {
+      await apiFetch(`/materials/${id}`, {
         method: 'DELETE'
       });
-
-      if (!response.ok) {
-        const errData = await response.json().catch(() => ({}));
-        throw new Error(errData.error || `Delete failed with status ${response.status}`);
-      }
 
       setItems((prev) => prev.filter((item) => String(item.id) !== String(id)));
 
@@ -224,13 +207,14 @@ export default function StudyMaterialLibrary({ onNavigate, onSimplifyMaterial })
 
       setStatusBanner({
         type: 'success',
-        message: `Deleted "${target.title}" via DELETE /api/materials/${id}.`
+        message: `Deleted "${target.title}" from SQL database (DELETE /api/materials/${id}).`
       });
     } catch (err) {
       console.error('Error deleting study module:', err);
+      const prefix = err.status ? `HTTP ${err.status}: ` : '';
       setStatusBanner({
         type: 'error',
-        message: `Delete failed: ${err.message || 'could not connect to backend server'}`
+        message: `Delete failed — ${prefix}${err.message || 'could not connect to backend server'}`
       });
     }
   };
@@ -238,24 +222,20 @@ export default function StudyMaterialLibrary({ onNavigate, onSimplifyMaterial })
   // PATCH /api/materials/:id — change a single field without sending the whole object
   const handleToggle = async (item, field) => {
     try {
-      const response = await fetch(`${API_BASE_URL}/materials/${item.id}`, {
+      const data = await apiFetch(`/materials/${item.id}`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ [field]: !item[field] })
+        body: { [field]: !item[field] }
       });
-      const data = await response.json();
-      if (!response.ok) {
-        throw new Error(data.error || 'Failed to update study module.');
-      }
       setItems((prev) => prev.map((m) => (String(m.id) === String(item.id) ? data : m)));
       setStatusBanner({
         type: 'success',
-        message: `Updated "${data.title}" via PATCH /api/materials/${item.id}.`
+        message: `Updated "${data.title}" in SQL database (PATCH /api/materials/${item.id}).`
       });
     } catch (err) {
+      const prefix = err.status ? `HTTP ${err.status}: ` : '';
       setStatusBanner({
         type: 'error',
-        message: `Update failed: ${err.message || 'could not connect to backend server'}`
+        message: `Update failed — ${prefix}${err.message || 'could not connect to backend server'}`
       });
     }
   };
@@ -297,13 +277,13 @@ export default function StudyMaterialLibrary({ onNavigate, onSimplifyMaterial })
       <section className="hero-section">
         <div className="hero-grid">
           <div className="hero-content">
-            <span className="hero-badge">Express REST API &bull; React Fetch Integration</span>
+            <span className="hero-badge">SQL Database CRUD &bull; JWT-Protected Writes</span>
             <h1>Adapted Study Materials Library</h1>
             <p className="hero-lead">
               Browse, filter, create, edit, and delete dyslexia-adapted university study packs
-              connected to our Node.js + Express backend (<code>http://localhost:3000/api/materials</code>).
-              Every module is dynamically rendered via React <code>.map()</code> with a unique{' '}
-              <code>key=&#123;item.id&#125;</code> prop.
+              stored in our SQL database via <code>{API_BASE_URL}/materials</code>. Reading is
+              public; creating, editing, and toggling require a valid JWT token; deleting requires
+              the <code>instructor</code> role.
             </p>
             <div className="stats-strip" style={{ marginTop: '1rem' }}>
               <div className="stat-item">
@@ -361,6 +341,33 @@ export default function StudyMaterialLibrary({ onNavigate, onSimplifyMaterial })
             </span>
             <button type="button" className="btn btn-outline btn-sm" onClick={fetchMaterials}>
               Retry Connection
+            </button>
+          </div>
+        )}
+
+        {!authUser && (
+          <div
+            className="info-banner"
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: '0.75rem',
+              marginBottom: '1rem'
+            }}
+          >
+            <span>
+              <strong>Protected CRUD Notice:</strong> You are browsing as a guest. Sign in with JWT
+              to create, edit, or toggle materials (or submit below to verify the{' '}
+              <code>401 Unauthorized</code> protection).
+            </span>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => onNavigate('auth')}
+            >
+              Sign In / Register
             </button>
           </div>
         )}
@@ -475,6 +482,19 @@ export default function StudyMaterialLibrary({ onNavigate, onSimplifyMaterial })
               </div>
 
               <div className="form-group">
+                <label htmlFor="crud-excerpt">Study Passage Excerpt (Optional, used by AI Simplifier)</label>
+                <textarea
+                  id="crud-excerpt"
+                  name="excerpt"
+                  rows="3"
+                  className="form-control"
+                  placeholder="Optional academic paragraph to simplify with AI..."
+                  value={formData.excerpt}
+                  onChange={handleInputChange}
+                />
+              </div>
+
+              <div className="form-group">
                 <label className="checkbox-group" htmlFor="crud-simplified">
                   <input
                     type="checkbox"
@@ -569,7 +589,7 @@ export default function StudyMaterialLibrary({ onNavigate, onSimplifyMaterial })
               <div className="info-banner" role="status" style={{ textAlign: 'center', padding: '2rem' }}>
                 <h3>Loading study materials...</h3>
                 <p style={{ margin: '0.5rem auto 0' }}>
-                  Fetching dyslexia-friendly modules from <code>http://localhost:3000/api/materials</code>.
+                  Fetching dyslexia-friendly modules from <code>{API_BASE_URL}/materials</code>.
                 </p>
               </div>
             ) : apiError && items.length === 0 ? (

@@ -1,17 +1,5 @@
 import React, { useState } from 'react';
-
-const PROFILE_STORAGE_KEY = 'lexilearn_user_profile';
-
-function loadSavedProfile() {
-  try {
-    const raw = localStorage.getItem(PROFILE_STORAGE_KEY);
-    if (!raw) return null;
-    return JSON.parse(raw);
-  } catch (err) {
-    console.warn('Could not read lexilearn_user_profile from localStorage:', err);
-    return null;
-  }
-}
+import { apiFetch, getStoredToken } from '../api';
 
 function calculateExactAge(birthdayStr) {
   if (!birthdayStr) return -1;
@@ -27,15 +15,14 @@ function calculateExactAge(birthdayStr) {
   return age;
 }
 
-export default function AuthForm({ onNavigate }) {
-  const [savedProfile, setSavedProfile] = useState(loadSavedProfile);
-
-  // Registration form state (7 required fields)
+export default function AuthForm({ onNavigate, authUser, onAuthSuccess, onLogout }) {
+  // Registration form state (SQL + bcrypt + JWT)
   const [regData, setRegData] = useState({
     fullName: '',
     email: '',
     birthday: '',
     preferredMode: '',
+    role: 'student',
     password: '',
     confirmPassword: '',
     consent: false
@@ -43,6 +30,7 @@ export default function AuthForm({ onNavigate }) {
   const [regErrors, setRegErrors] = useState({});
   const [regTouched, setRegTouched] = useState({});
   const [regStatus, setRegStatus] = useState(null);
+  const [isRegistering, setIsRegistering] = useState(false);
 
   // Login form state
   const [loginData, setLoginData] = useState({
@@ -51,6 +39,13 @@ export default function AuthForm({ onNavigate }) {
   });
   const [loginErrors, setLoginErrors] = useState({});
   const [loginStatus, setLoginStatus] = useState(null);
+  const [isLoggingIn, setIsLoggingIn] = useState(false);
+
+  // Protected route verification state (/api/auth/me and /api/auth/users)
+  const [profileCheck, setProfileCheck] = useState(null);
+  const [usersResult, setUsersResult] = useState(null);
+  const [usersError, setUsersError] = useState('');
+  const [isLoadingUsers, setIsLoadingUsers] = useState(false);
 
   const validateRegField = (name, value, currentForm = regData) => {
     switch (name) {
@@ -113,7 +108,6 @@ export default function AuthForm({ onNavigate }) {
     const err = validateRegField(name, nextValue, updatedForm);
     const nextErrors = { ...regErrors, [name]: err };
 
-    // Re-validate confirmPassword live if password changes
     if (name === 'password' && regTouched.confirmPassword) {
       nextErrors.confirmPassword = validateRegField(
         'confirmPassword',
@@ -133,7 +127,7 @@ export default function AuthForm({ onNavigate }) {
     setRegErrors((prev) => ({ ...prev, [name]: err }));
   };
 
-  const handleRegSubmit = (e) => {
+  const handleRegSubmit = async (e) => {
     e.preventDefault();
 
     const allFields = [
@@ -165,28 +159,36 @@ export default function AuthForm({ onNavigate }) {
       return;
     }
 
-    // Security Rule: NEVER store plain-text password in localStorage
-    const safeMetadata = {
-      fullName: regData.fullName.trim(),
-      email: regData.email.trim().toLowerCase(),
-      birthday: regData.birthday,
-      age: calculateExactAge(regData.birthday),
-      preferredMode: regData.preferredMode,
-      registeredAt: new Date().toISOString()
-    };
-
+    setIsRegistering(true);
+    setRegStatus(null);
     try {
-      localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(safeMetadata));
-      setSavedProfile(safeMetadata);
+      const data = await apiFetch('/auth/register', {
+        method: 'POST',
+        auth: false,
+        body: {
+          fullName: regData.fullName.trim(),
+          email: regData.email.trim().toLowerCase(),
+          birthday: regData.birthday,
+          preferredMode: regData.preferredMode,
+          role: regData.role,
+          password: regData.password
+        }
+      });
+
+      onAuthSuccess(data.token, data.user);
+      setProfileCheck(null);
+      setUsersResult(null);
+      setUsersError('');
       setRegStatus({
         type: 'success',
-        message: `Welcome, ${safeMetadata.fullName}! Your learner profile was saved safely in localStorage (without storing your password).`
+        message: `Account created in SQL database for ${data.user.fullName} (role: ${data.user.role})! Password hashed with bcrypt and JWT issued.`
       });
       setRegData({
         fullName: '',
         email: '',
         birthday: '',
         preferredMode: '',
+        role: 'student',
         password: '',
         confirmPassword: '',
         consent: false
@@ -194,11 +196,15 @@ export default function AuthForm({ onNavigate }) {
       setRegTouched({});
       setRegErrors({});
     } catch (err) {
-      console.error('Failed to save profile metadata:', err);
+      const isNetwork = err instanceof TypeError;
       setRegStatus({
         type: 'error',
-        message: 'Could not save profile to localStorage.'
+        message: isNetwork
+          ? 'Could not reach backend server. Make sure it is running.'
+          : err.message
       });
+    } finally {
+      setIsRegistering(false);
     }
   };
 
@@ -208,7 +214,7 @@ export default function AuthForm({ onNavigate }) {
     setLoginErrors((prev) => ({ ...prev, [name]: '' }));
   };
 
-  const handleLoginSubmit = (e) => {
+  const handleLoginSubmit = async (e) => {
     e.preventDefault();
     const nextErrors = {};
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -221,8 +227,6 @@ export default function AuthForm({ onNavigate }) {
 
     if (!loginData.password) {
       nextErrors.password = 'Please enter your password.';
-    } else if (loginData.password.length < 8) {
-      nextErrors.password = 'Password must be at least 8 characters.';
     }
 
     setLoginErrors(nextErrors);
@@ -234,38 +238,77 @@ export default function AuthForm({ onNavigate }) {
       return;
     }
 
-    const enteredEmail = loginData.email.trim().toLowerCase();
-    if (savedProfile && savedProfile.email.toLowerCase() === enteredEmail) {
-      setLoginStatus({
-        type: 'success',
-        message: `Signed in as ${savedProfile.fullName} (${savedProfile.preferredMode} mode active).`
+    setIsLoggingIn(true);
+    setLoginStatus(null);
+    try {
+      const data = await apiFetch('/auth/login', {
+        method: 'POST',
+        auth: false,
+        body: {
+          email: loginData.email.trim().toLowerCase(),
+          password: loginData.password
+        }
       });
-    } else if (enteredEmail === 'student@lexilearn.edu') {
-      setLoginStatus({
-        type: 'success',
-        message: 'Signed in with demo student account (student@lexilearn.edu).'
-      });
-    } else {
-      setLoginStatus({
-        type: 'info',
-        message: `Authenticated session for ${enteredEmail}. Tip: Register on the left to customize your dyslexia support profile!`
-      });
-    }
 
-    setLoginData({ email: '', password: '' });
+      onAuthSuccess(data.token, data.user);
+      setProfileCheck(null);
+      setUsersResult(null);
+      setUsersError('');
+      setLoginStatus({
+        type: 'success',
+        message: `Signed in as ${data.user.fullName} (role: ${data.user.role}). JWT Bearer token issued and active for 1 hour.`
+      });
+      setLoginData({ email: '', password: '' });
+    } catch (err) {
+      const isNetwork = err instanceof TypeError;
+      setLoginStatus({
+        type: 'error',
+        message: isNetwork
+          ? 'Could not connect to backend server.'
+          : `Login failed (${err.status || 'Error'}): ${err.message}`
+      });
+    } finally {
+      setIsLoggingIn(false);
+    }
   };
 
-  const handleClearProfile = () => {
+  const handleVerifyProfile = async () => {
+    setProfileCheck({ type: 'info', message: 'Calling protected route GET /api/auth/me...' });
     try {
-      localStorage.removeItem(PROFILE_STORAGE_KEY);
-      setSavedProfile(null);
-      setRegStatus({
-        type: 'info',
-        message: 'Cleared saved learner profile metadata from localStorage.'
+      const data = await apiFetch('/auth/me');
+      setProfileCheck({
+        type: 'success',
+        message: `200 OK — Verified JWT for user #${data.user.id}: ${data.user.fullName} (${data.user.email}), role = "${data.user.role}".`
       });
     } catch (err) {
-      console.error('Error clearing profile:', err);
+      setProfileCheck({
+        type: 'error',
+        message: `${err.status || 'Error'} — ${err.message}`
+      });
     }
+  };
+
+  const handleLoadUsersDirectory = async () => {
+    setIsLoadingUsers(true);
+    setUsersError('');
+    setUsersResult(null);
+    try {
+      const data = await apiFetch('/auth/users');
+      setUsersResult(data.users || []);
+    } catch (err) {
+      setUsersError(`${err.status || 'Error'}: ${err.message}`);
+    } finally {
+      setIsLoadingUsers(false);
+    }
+  };
+
+  const fillDemoAccount = (email, password) => {
+    setLoginData({ email, password });
+    setLoginErrors({});
+    setLoginStatus({
+      type: 'info',
+      message: `Filled demo credentials for ${email}. Click "Sign In to Workspace" to authenticate via POST /api/auth/login.`
+    });
   };
 
   const getFieldClass = (field) => {
@@ -273,19 +316,23 @@ export default function AuthForm({ onNavigate }) {
     return regErrors[field] ? 'form-control input-error' : 'form-control input-valid';
   };
 
+  const tokenPreview = getStoredToken()
+    ? `${getStoredToken().slice(0, 24)}...${getStoredToken().slice(-12)}`
+    : '';
+
   return (
     <div>
       {/* Hero Banner */}
       <section className="hero-section">
         <div className="hero-grid">
           <div className="hero-content">
-            <span className="hero-badge">React Controlled Forms &bull; Live Validation</span>
-            <h1>Learner Registration &amp; Account Access</h1>
+            <span className="hero-badge">Endterm Stage II &bull; SQL + bcrypt + JWT + Roles</span>
+            <h1>Learner Registration &amp; JWT Account Access</h1>
             <p className="hero-lead">
-              Personalize your dyslexia reading profile with live field-level validation. In strict
-              compliance with web security best practices, LexiLearn <strong>never</strong> stores
-              plain-text passwords in <code>localStorage</code>—only non-sensitive profile metadata
-              is persisted.
+              Accounts are stored in our SQL database with <strong>bcrypt</strong> password hashes.
+              Successful login issues a signed <strong>JWT Bearer token</strong> (<code>expiresIn: 1h</code>)
+              that unlocks protected Study Library routes and role-based permissions (<code>student</code> vs{' '}
+              <code>instructor</code>).
             </p>
           </div>
           <div className="hero-visual">
@@ -299,35 +346,130 @@ export default function AuthForm({ onNavigate }) {
         </div>
       </section>
 
-      {/* Saved Profile Banner (if present) */}
-      {savedProfile && (
+      {/* Active JWT Session & Protected Routes Verification Panel */}
+      {authUser && (
         <section className="section-block">
-          <div className="info-banner" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
-            <div>
-              <h3>Active Learner Profile (Loaded from localStorage)</h3>
-              <p>
-                <strong>Name:</strong> {savedProfile.fullName} &bull;{' '}
-                <strong>Email:</strong> {savedProfile.email} &bull;{' '}
-                <strong>Age:</strong> {savedProfile.age} &bull;{' '}
-                <strong>Preferred Support Mode:</strong> {savedProfile.preferredMode}
-              </p>
+          <div className="form-panel">
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'flex-start',
+                flexWrap: 'wrap',
+                gap: '1rem'
+              }}
+            >
+              <div>
+                <div className="badge-row">
+                  <span className="badge badge-success">Authenticated Session (JWT Active)</span>
+                  <span className="badge">Role: {authUser.role}</span>
+                </div>
+                <h2 style={{ marginTop: '0.35rem' }}>{authUser.fullName}</h2>
+                <p>
+                  <strong>Email:</strong> {authUser.email} &bull;{' '}
+                  <strong>Preferred Mode:</strong> {authUser.preferredMode}
+                  {authUser.birthday && (
+                    <>
+                      {' '}&bull; <strong>Age:</strong> {calculateExactAge(authUser.birthday)}
+                    </>
+                  )}
+                </p>
+                {tokenPreview && (
+                  <p className="text-muted" style={{ fontSize: '0.9rem' }}>
+                    <strong>Bearer Token:</strong> <code>{tokenPreview}</code>
+                  </p>
+                )}
+              </div>
+
+              <div className="cta-group" style={{ marginTop: 0 }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => onNavigate('library')}
+                >
+                  Open Protected Study Library
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-outline btn-sm"
+                  onClick={handleVerifyProfile}
+                >
+                  Verify GET /api/auth/me
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-outline btn-sm"
+                  onClick={handleLoadUsersDirectory}
+                  disabled={isLoadingUsers}
+                >
+                  {isLoadingUsers
+                    ? 'Loading...'
+                    : 'Instructor Directory (GET /api/auth/users)'}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-danger btn-sm"
+                  onClick={() => {
+                    onLogout();
+                    setProfileCheck(null);
+                    setUsersResult(null);
+                    setUsersError('');
+                  }}
+                >
+                  Sign Out
+                </button>
+              </div>
             </div>
-            <div className="cta-group" style={{ marginTop: 0 }}>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() => onNavigate('library')}
+
+            {profileCheck && (
+              <div
+                className={`status-banner ${profileCheck.type}`}
+                role="status"
+                style={{ marginTop: '1rem' }}
               >
-                Go to Study Library
-              </button>
-              <button
-                type="button"
-                className="btn btn-danger btn-sm"
-                onClick={handleClearProfile}
-              >
-                Clear Saved Profile
-              </button>
-            </div>
+                {profileCheck.message}
+              </div>
+            )}
+
+            {usersError && (
+              <div className="status-banner error" role="alert" style={{ marginTop: '1rem' }}>
+                <strong>Role Protection Demo ({authUser.role}):</strong> {usersError}
+              </div>
+            )}
+
+            {Array.isArray(usersResult) && (
+              <div style={{ marginTop: '1.25rem' }}>
+                <h3>Registered Accounts in SQL Database ({usersResult.length})</h3>
+                <div className="table-wrapper">
+                  <table className="data-table">
+                    <thead>
+                      <tr>
+                        <th>ID</th>
+                        <th>Full Name</th>
+                        <th>Email</th>
+                        <th>Role</th>
+                        <th>Reading Mode</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {usersResult.map((u) => (
+                        <tr key={u.id}>
+                          <td>{u.id}</td>
+                          <td>{u.fullName}</td>
+                          <td>{u.email}</td>
+                          <td>
+                            <span className={`badge ${u.role === 'instructor' ? 'badge-success' : 'badge-neutral'}`}>
+                              {u.role}
+                            </span>
+                          </td>
+                          <td>{u.preferredMode}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
           </div>
         </section>
       )}
@@ -337,9 +479,10 @@ export default function AuthForm({ onNavigate }) {
         <div className="auth-grid">
           {/* Registration Form */}
           <div className="form-panel">
-            <h2>Create Learner Profile</h2>
+            <h2>Create Learner Account (SQL + bcrypt)</h2>
             <p className="text-muted">
-              All 7 fields validate live as you type or change selection. Learners must be 13+ years old.
+              Register a real account saved to our SQL database. Passwords are salted and hashed
+              with <code>bcryptjs</code> on the backend.
             </p>
 
             {regStatus && (
@@ -375,7 +518,7 @@ export default function AuthForm({ onNavigate }) {
                   id="reg-email"
                   name="email"
                   className={getFieldClass('email')}
-                  placeholder="student@lexilearn.edu"
+                  placeholder="newlearner@lexilearn.edu"
                   value={regData.email}
                   onChange={handleRegChange}
                   onBlur={handleRegBlur}
@@ -422,6 +565,23 @@ export default function AuthForm({ onNavigate }) {
                     <span className="field-error">{regErrors.preferredMode}</span>
                   )}
                 </div>
+              </div>
+
+              {/* Account Role Selection (2 roles: student vs instructor) */}
+              <div className="form-group">
+                <label htmlFor="reg-role">Account Role (Permissions) *</label>
+                <select
+                  id="reg-role"
+                  name="role"
+                  className="form-control"
+                  value={regData.role}
+                  onChange={handleRegChange}
+                >
+                  <option value="student">Student (Create &amp; Edit Study Modules)</option>
+                  <option value="instructor">
+                    Instructor (Full CRUD + Delete + Learners Directory)
+                  </option>
+                </select>
               </div>
 
               {/* 5. Password */}
@@ -475,8 +635,8 @@ export default function AuthForm({ onNavigate }) {
                     onBlur={handleRegBlur}
                   />
                   <span>
-                    7. I agree to the LexiLearn Accessibility Terms &amp; Privacy Policy (only
-                    non-sensitive profile metadata is stored locally). *
+                    7. I agree to the LexiLearn Accessibility Terms &amp; Privacy Policy (passwords
+                    are hashed with bcrypt and never stored in plain text). *
                   </span>
                 </label>
                 {regTouched.consent && regErrors.consent && (
@@ -484,19 +644,41 @@ export default function AuthForm({ onNavigate }) {
                 )}
               </div>
 
-              <button type="submit" className="btn btn-primary" style={{ width: '100%' }}>
-                Register Learner Account
+              <button
+                type="submit"
+                className="btn btn-primary"
+                style={{ width: '100%' }}
+                disabled={isRegistering}
+              >
+                {isRegistering ? 'Creating Account...' : 'Register Account'}
               </button>
             </form>
           </div>
 
           {/* Login Form */}
           <div className="form-panel">
-            <h2>Returning Learner Sign-In</h2>
+            <h2>Returning User Sign-In (JWT)</h2>
             <p className="text-muted">
-              Sign in with your registered email or test with{' '}
-              <code>student@lexilearn.edu</code> and any 8+ character password.
+              Sign in via <code>POST /api/auth/login</code> using a registered email or one of the
+              seeded demo accounts below:
             </p>
+
+            <div className="cta-group" style={{ marginTop: '0.5rem', marginBottom: '1rem' }}>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => fillDemoAccount('instructor@lexilearn.edu', 'Instructor123!')}
+              >
+                Fill Instructor Demo
+              </button>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => fillDemoAccount('student@lexilearn.edu', 'Student123!')}
+              >
+                Fill Student Demo
+              </button>
+            </div>
 
             {loginStatus && (
               <div className={`status-banner ${loginStatus.type}`} role="status">
@@ -512,7 +694,7 @@ export default function AuthForm({ onNavigate }) {
                   id="login-email"
                   name="email"
                   className={`form-control ${loginErrors.email ? 'input-error' : ''}`}
-                  placeholder="student@lexilearn.edu"
+                  placeholder="instructor@lexilearn.edu"
                   value={loginData.email}
                   onChange={handleLoginChange}
                 />
@@ -535,25 +717,32 @@ export default function AuthForm({ onNavigate }) {
                 )}
               </div>
 
-              <button type="submit" className="btn btn-secondary" style={{ width: '100%' }}>
-                Sign In to Workspace
+              <button
+                type="submit"
+                className="btn btn-secondary"
+                style={{ width: '100%' }}
+                disabled={isLoggingIn}
+              >
+                {isLoggingIn ? 'Verifying Credentials...' : 'Sign In to Workspace'}
               </button>
             </form>
 
             <div className="info-banner" style={{ marginTop: '1.75rem' }}>
-              <h3>Security &amp; Validation Architecture</h3>
+              <h3>Demo Credentials &amp; Role Permissions</h3>
               <ul className="feature-list">
                 <li>
-                  <strong>Regex Email Check:</strong> Validates proper <code>user@domain.tld</code>{' '}
-                  syntax on input and blur.
+                  <strong>Instructor:</strong> <code>instructor@lexilearn.edu</code> /{' '}
+                  <code>Instructor123!</code> &mdash; Full CRUD (Create, Edit, Toggle, Delete) +
+                  Registered Learners Directory.
                 </li>
                 <li>
-                  <strong>Exact Age Calculation:</strong> Computes exact age from{' '}
-                  <code>birthday</code> accounting for month and day offsets (requires age &ge; 13).
+                  <strong>Student:</strong> <code>student@lexilearn.edu</code> /{' '}
+                  <code>Student123!</code> &mdash; Create, Edit &amp; Toggle materials, view own
+                  profile; receives <code>403 Forbidden</code> on Delete &amp; Instructor Directory.
                 </li>
                 <li>
-                  <strong>Zero Plain-Text Passwords:</strong> Passwords are validated in memory and
-                  never written to <code>localStorage</code>.
+                  <strong>Security:</strong> Passwords hashed via <code>bcryptjs</code>, verified
+                  via Bearer JWT middleware (<code>Authorization: Bearer &lt;token&gt;</code>).
                 </li>
               </ul>
             </div>

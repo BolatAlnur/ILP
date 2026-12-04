@@ -18,7 +18,14 @@ const PAPER_TINTS = [
   { id: 'green', label: 'Mint Sage (#EAFAF1)' },
 ];
 
-export default function Header({ activePage, onNavigate, paperTint, onChangePaperTint }) {
+export default function Header({
+  activePage,
+  onNavigate,
+  paperTint,
+  onChangePaperTint,
+  authUser,
+  onLogout
+}) {
   const currentTintLabel =
     PAPER_TINTS.find((t) => t.id === paperTint)?.label || 'Warm Cream (#FDFBF7)';
 
@@ -85,10 +92,24 @@ export default function Header({ activePage, onNavigate, paperTint, onChangePape
                     aria-current={activePage === item.id ? 'page' : undefined}
                     onClick={() => onNavigate(item.id)}
                   >
-                    {item.label}
+                    {item.id === 'auth' && authUser
+                      ? `${authUser.fullName.split(' ')[0]} (${authUser.role})`
+                      : item.label}
                   </button>
                 </li>
               ))}
+              {authUser && (
+                <li>
+                  <button
+                    type="button"
+                    className="nav-btn"
+                    onClick={onLogout}
+                    aria-label="Sign out of LexiLearn"
+                  >
+                    Sign Out
+                  </button>
+                </li>
+              )}
             </ul>
           </nav>
         </div>

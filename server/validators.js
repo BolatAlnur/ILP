@@ -1,11 +1,131 @@
-// Custom CommonJS module for validating study material API payloads
+// Custom CommonJS module for validating study material, auth, dictionary & AI API payloads
 
 const READING_LEVELS = ['Beginner', 'Intermediate', 'Advanced'];
+const ALLOWED_ROLES = ['student', 'instructor'];
+const ALLOWED_PREFERRED_MODES = [
+  'Text Simplification',
+  'Audio Explanations',
+  'Both (Dual-Coding)'
+];
+
+function calculateExactAge(birthdayStr) {
+  if (!birthdayStr) return -1;
+  const birthDate = new Date(birthdayStr);
+  if (Number.isNaN(birthDate.getTime())) return -1;
+  const today = new Date();
+  let age = today.getFullYear() - birthDate.getFullYear();
+  const monthDiff = today.getMonth() - birthDate.getMonth();
+  if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < birthDate.getDate())) {
+    age -= 1;
+  }
+  return age;
+}
+
+function validateIdParam(raw) {
+  const str = String(raw || '').trim();
+  if (!/^\d+$/.test(str)) {
+    return { valid: false, error: `Invalid numeric id "${raw}".` };
+  }
+  const id = Number(str);
+  if (!Number.isSafeInteger(id) || id <= 0) {
+    return { valid: false, error: `Invalid numeric id "${raw}".` };
+  }
+  return { valid: true, id };
+}
+
+function validateRegisterPayload(body) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return { valid: false, errors: ['Request body must be a valid JSON object.'] };
+  }
+
+  const errors = [];
+  const fullName = typeof body.fullName === 'string' ? body.fullName.trim() : '';
+  const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+  const password = typeof body.password === 'string' ? body.password : '';
+  const birthday = typeof body.birthday === 'string' ? body.birthday.trim() : '';
+  const preferredMode =
+    typeof body.preferredMode === 'string' && body.preferredMode.trim()
+      ? body.preferredMode.trim()
+      : 'Both (Dual-Coding)';
+  const role =
+    typeof body.role === 'string' && body.role.trim()
+      ? body.role.trim().toLowerCase()
+      : 'student';
+
+  if (fullName.length < 2 || fullName.length > 80) {
+    errors.push('Field "fullName" must be between 2 and 80 characters.');
+  }
+
+  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  if (!email || !emailRegex.test(email)) {
+    errors.push('Field "email" must be a valid email address.');
+  }
+
+  if (password.length < 8) {
+    errors.push('Field "password" must be at least 8 characters long.');
+  } else if (!/[A-Z]/.test(password) || !/[a-z]/.test(password) || !/\d/.test(password)) {
+    errors.push('Field "password" must include uppercase, lowercase, and at least one digit.');
+  }
+
+  if (birthday) {
+    const age = calculateExactAge(birthday);
+    if (age < 0 || age > 120) {
+      errors.push('Field "birthday" must be a valid past date (YYYY-MM-DD).');
+    } else if (age < 13) {
+      errors.push('Learners must be at least 13 years old to register.');
+    }
+  }
+
+  if (!ALLOWED_PREFERRED_MODES.includes(preferredMode)) {
+    errors.push(`Field "preferredMode" must be one of: ${ALLOWED_PREFERRED_MODES.join(', ')}.`);
+  }
+
+  if (!ALLOWED_ROLES.includes(role)) {
+    errors.push(`Field "role" must be one of: ${ALLOWED_ROLES.join(', ')}.`);
+  }
+
+  return {
+    valid: errors.length === 0,
+    errors,
+    sanitized: {
+      fullName,
+      email,
+      password,
+      birthday: birthday || null,
+      preferredMode,
+      role
+    }
+  };
+}
+
+function validateLoginPayload(body) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return { valid: false, errors: ['Request body must be a valid JSON object.'] };
+  }
+
+  const errors = [];
+  const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+  const password = typeof body.password === 'string' ? body.password : '';
+
+  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  if (!email || !emailRegex.test(email)) {
+    errors.push('Please provide a valid email address.');
+  }
+  if (!password) {
+    errors.push('Password is required.');
+  }
+
+  return {
+    valid: errors.length === 0,
+    errors,
+    sanitized: { email, password }
+  };
+}
 
 function validateMaterialPayload(body) {
   const errors = [];
 
-  if (!body || typeof body !== 'object') {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
     return {
       valid: false,
       errors: ['Request body must be a valid JSON object.']
@@ -22,6 +142,7 @@ function validateMaterialPayload(body) {
     body.estimatedMinutes !== undefined && body.estimatedMinutes !== ''
       ? Number(body.estimatedMinutes)
       : 15;
+  const excerpt = typeof body.excerpt === 'string' ? body.excerpt.trim().slice(0, 2000) : '';
 
   if (!title) {
     errors.push('Field "title" is required and cannot be empty.');
@@ -48,9 +169,10 @@ function validateMaterialPayload(body) {
       title,
       subject,
       readingLevel,
-      estimatedMinutes,
+      estimatedMinutes: Math.round(estimatedMinutes),
       isSimplified: Boolean(body.isSimplified),
-      audioAvailable: Boolean(body.audioAvailable)
+      audioAvailable: Boolean(body.audioAvailable),
+      excerpt
     }
   };
 }
@@ -86,7 +208,14 @@ function validateMaterialPatch(body) {
     if (!Number.isFinite(mins) || mins < 1 || mins > 300) {
       errors.push('Field "estimatedMinutes" must be a number between 1 and 300.');
     } else {
-      changes.estimatedMinutes = mins;
+      changes.estimatedMinutes = Math.round(mins);
+    }
+  }
+  if (body.excerpt !== undefined) {
+    if (typeof body.excerpt !== 'string') {
+      errors.push('Field "excerpt" must be a string.');
+    } else {
+      changes.excerpt = body.excerpt.trim().slice(0, 2000);
     }
   }
   for (const flag of ['isSimplified', 'audioAvailable']) {
@@ -170,6 +299,9 @@ function validateAiRequest(body) {
 }
 
 module.exports = {
+  validateIdParam,
+  validateRegisterPayload,
+  validateLoginPayload,
   validateMaterialPayload,
   validateMaterialPatch,
   validateWordParam,

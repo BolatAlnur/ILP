@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-
-const API_BASE_URL = 'http://localhost:3000/api';
+import { API_BASE_URL } from '../api';
 
 // Word Helper: looks up a hard word via OUR backend (GET /api/words/:word),
 // which calls the external Free Dictionary API and returns only useful fields.

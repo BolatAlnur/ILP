@@ -49,6 +49,11 @@ export default function StudyMaterialCard({
         <p>
           <strong>Subject:</strong> {item.subject} &bull;{' '}
           <strong>Est. Study Time:</strong> {Number(item.estimatedMinutes)} mins
+          {item.createdByName && (
+            <>
+              {' '}&bull; <strong>Author:</strong> {item.createdByName}
+            </>
+          )}
         </p>
         <ul>
           <li>

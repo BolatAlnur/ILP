@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import Header from './components/Header';
 import HeroSection from './components/HeroSection';
 import FeatureCard from './components/FeatureCard';
@@ -7,6 +7,7 @@ import WordHelper from './components/WordHelper';
 import AiSimplifier from './components/AiSimplifier';
 import AuthForm from './components/AuthForm';
 import Footer from './components/Footer';
+import { API_BASE_URL, apiFetch, getStoredToken, setStoredToken, clearStoredToken } from './api';
 
 const CORE_FEATURES = [
   {
@@ -64,30 +65,66 @@ export default function App() {
   const [feedback, setFeedback] = useState({ name: '', role: 'Student', message: '' });
   const [feedbackSent, setFeedbackSent] = useState(false);
 
-  // Subtle live Express backend status check
+  // Subtle live Express backend & SQL database status check
   const [backendStatus, setBackendStatus] = useState('checking');
+  const [dbClient, setDbClient] = useState('');
+
+  // Authenticated user session (JWT stored safely in localStorage, never passwords)
+  const [authUser, setAuthUser] = useState(null);
+  const [authLoading, setAuthLoading] = useState(true);
+
+  const loadCurrentUser = useCallback(async () => {
+    const token = getStoredToken();
+    if (!token) {
+      setAuthUser(null);
+      setAuthLoading(false);
+      return;
+    }
+    try {
+      const data = await apiFetch('/auth/me');
+      setAuthUser(data.user || null);
+    } catch {
+      clearStoredToken();
+      setAuthUser(null);
+    } finally {
+      setAuthLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
     let isMounted = true;
     async function checkBackendStatus() {
       try {
-        const res = await fetch('http://localhost:3000/api/status');
+        const res = await fetch(`${API_BASE_URL}/status`);
         if (!res.ok) throw new Error('Status check failed');
         const data = await res.json();
         if (isMounted) {
           setBackendStatus(data.status === 'ok' ? 'online' : 'offline');
+          setDbClient(data.database?.client || '');
         }
       } catch {
         if (isMounted) {
           setBackendStatus('offline');
+          setDbClient('');
         }
       }
     }
     checkBackendStatus();
+    loadCurrentUser();
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [loadCurrentUser]);
+
+  const handleAuthSuccess = (token, user) => {
+    setStoredToken(token);
+    setAuthUser(user);
+  };
+
+  const handleLogout = () => {
+    clearStoredToken();
+    setAuthUser(null);
+  };
 
   const handleNavigate = (pageId) => {
     setActivePage(pageId);
@@ -132,6 +169,8 @@ export default function App() {
         onNavigate={handleNavigate}
         paperTint={paperTint}
         onChangePaperTint={setPaperTint}
+        authUser={authUser}
+        onLogout={handleLogout}
       />
 
       <main className="container" id="main-content">
@@ -139,10 +178,24 @@ export default function App() {
           style={{
             display: 'flex',
             justifyContent: 'flex-end',
+            alignItems: 'center',
+            gap: '0.5rem',
+            flexWrap: 'wrap',
             marginTop: '0.75rem',
             marginBottom: '-0.25rem'
           }}
         >
+          {authUser ? (
+            <span className="badge badge-success" title="Signed in with verified JWT Bearer token">
+              Signed in: {authUser.fullName} ({authUser.role})
+            </span>
+          ) : (
+            !authLoading && (
+              <span className="badge badge-neutral" title="Sign in to access protected routes">
+                Guest Mode (Sign in for protected CRUD)
+              </span>
+            )
+          )}
           <span
             className={`badge ${
               backendStatus === 'online'
@@ -151,10 +204,10 @@ export default function App() {
                 ? 'badge-warning'
                 : 'badge-neutral'
             }`}
-            title="Live status from GET http://localhost:3000/api/status"
+            title={`Live status from GET ${API_BASE_URL}/status`}
           >
             {backendStatus === 'online'
-              ? 'Backend API: Online (Port 3000)'
+              ? `Backend API: Online${dbClient ? ` (${dbClient.toUpperCase()})` : ''}`
               : backendStatus === 'offline'
               ? 'Backend API: Offline (Start /server)'
               : 'Backend API: Checking...'}
@@ -164,9 +217,9 @@ export default function App() {
         {activePage === 'home' && (
           <div>
             <HeroSection
-              badgeText="Inclusive University Learning Platform &bull; Lab 6: REST API + External API + AI"
+              badgeText="Inclusive University Learning Platform &bull; Endterm: SQL + JWT Auth + AI + Cloud"
               title="Accessible Study Materials for Learners with Dyslexia"
-              subtitle="LexiLearn reduces visual crowding and cognitive overload by combining warm dyslexia-friendly typography, AI-powered text simplification, and synchronized audio explanations."
+              subtitle="LexiLearn reduces visual crowding and cognitive overload by combining warm dyslexia-friendly typography, AI-powered text simplification, SQL-backed study packs, and role-based JWT authentication."
               onNavigate={handleNavigate}
             />
 
@@ -534,6 +587,7 @@ export default function App() {
           <StudyMaterialLibrary
             onNavigate={handleNavigate}
             onSimplifyMaterial={handleSimplifyMaterial}
+            authUser={authUser}
           />
         )}
 
@@ -567,7 +621,7 @@ export default function App() {
             </section>
 
             <section className="section-block">
-              <h2>Team Member Responsibilities (Lab 1 &rarr; Lab 4 React)</h2>
+              <h2>Team Member Responsibilities (Lab 1 &rarr; Endterm Full-Stack)</h2>
               <div className="card-grid">
                 <article className="card">
                   <div className="card-badges">
@@ -576,32 +630,34 @@ export default function App() {
                   <h3>Bolat Alnur</h3>
                   <p>
                     Designed the dyslexia-friendly CSS design system, reading comfort bar,{' '}
-                    <code>Header.jsx</code>, <code>HeroSection.jsx</code>, and interactive Visual
-                    Reading Tools.
+                    <code>Header.jsx</code>, <code>HeroSection.jsx</code>, Visual Reading Tools, and
+                    cloud deployment integration.
                   </p>
                 </article>
 
                 <article className="card">
                   <div className="card-badges">
-                    <span className="badge badge-secondary">AI Simplification &amp; Auth</span>
+                    <span className="badge badge-secondary">AI Simplification, JWT Auth &amp; Security</span>
                   </div>
                   <h3>Usser Aidana</h3>
                   <p>
-                    Architected the three-tier AI Text Simplification preview, reusable{' '}
-                    <code>FeatureCard.jsx</code>, and <code>AuthForm.jsx</code> with live regex,
-                    age &ge; 13, and password validation.
+                    Built the backend AI Text Simplification engine (<code>server/aiService.js</code>,{' '}
+                    <code>AiSimplifier.jsx</code>), real SQL registration/login with{' '}
+                    <code>bcryptjs</code> + JWT Bearer middleware (<code>server/authMiddleware.js</code>,{' '}
+                    <code>AuthForm.jsx</code>), role-based access control, and automated API tests.
                   </p>
                 </article>
 
                 <article className="card">
                   <div className="card-badges">
-                    <span className="badge badge-accent">Audio Sync &amp; CRUD Library</span>
+                    <span className="badge badge-accent">SQL CRUD Library &amp; External API</span>
                   </div>
                   <h3>Nurbol Halyk</h3>
                   <p>
                     Built the synchronized Audio Read-Aloud simulator,{' '}
-                    <code>StudyMaterialCard.jsx</code>, and <code>StudyMaterialLibrary.jsx</code>{' '}
-                    with full React CRUD and <code>localStorage</code> persistence.
+                    <code>StudyMaterialCard.jsx</code>, <code>StudyMaterialLibrary.jsx</code>{' '}
+                    connected to SQL CRUD endpoints, and the Free Dictionary API{' '}
+                    <code>WordHelper.jsx</code> integration.
                   </p>
                 </article>
               </div>
@@ -610,7 +666,14 @@ export default function App() {
         )}
 
         {/* ==================== 7. AUTHENTICATION VIEW ==================== */}
-        {activePage === 'auth' && <AuthForm onNavigate={handleNavigate} />}
+        {activePage === 'auth' && (
+          <AuthForm
+            onNavigate={handleNavigate}
+            authUser={authUser}
+            onAuthSuccess={handleAuthSuccess}
+            onLogout={handleLogout}
+          />
+        )}
       </main>
 
       <Footer onNavigate={handleNavigate} />

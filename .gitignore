@@ -1,7 +1,12 @@
 node_modules
 server/node_modules
 server/.model-cache
+server/data
+*.sqlite
+*.db
 dist
 .env
+.env.local
+.env.production
 server/.env
 .DS_Store
