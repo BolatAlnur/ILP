@@ -8,13 +8,13 @@
 
 ---
 
-## Team Members & Contributions
+## Team Members & Contributions (Equal Endterm Division)
 
 | Member | Key Contributions |
 | :--- | :--- |
-| **Bolat Alnur** | UI/UX & dyslexia-friendly CSS design system, reading comfort bar (`Header.jsx`, `HeroSection.jsx`), Visual Reading Tools, and cloud deployment configuration (`render.yaml`, `vercel.json`). |
-| **Usser Aidana** | Backend AI Text Simplification engine (`server/aiService.js`, `AiSimplifier.jsx`), real SQL registration & login with `bcryptjs` password hashing, JWT Bearer authentication & RBAC middleware (`server/authMiddleware.js`, `AuthForm.jsx`), and automated API/security test suite (`server/tests/api.test.js`, `TESTING.md`). |
-| **Nurbol Halyk** | SQL-backed Study Material Library CRUD (`StudyMaterialLibrary.jsx`, `StudyMaterialCard.jsx`, `server/db.js`), External Free Dictionary API integration (`server/dictionaryService.js`, `WordHelper.jsx`), and Audio Read-Aloud sync view (`Footer.jsx`). |
+| **Bolat Alnur** | **Frontend, Deployment & Documentation:** Dyslexia-friendly CSS system & visual comfort tools (`Header.jsx`, `HeroSection.jsx`, Visual Tools), centralized API client (`src/api.js`) & live status/session wiring (`App.jsx`), cloud deployment configuration (`render.yaml`, `vercel.json`) for Render Frontend + Backend + PostgreSQL, `.gitignore` secret hygiene, and `README.md`. |
+| **Usser Aidana** | **JWT Authentication, Security (RBAC) & AI Feature:** Real SQL registration & login (`POST /api/auth/register`, `POST /api/auth/login`) with `bcryptjs` password hashing, JWT Bearer middleware (`server/authMiddleware.js`), 2-role access control (`student` vs `instructor` in `AuthForm.jsx` & protected routes), and backend AI Text Simplification engine (`server/aiService.js`, `POST /api/ai/simplify`, `AiSimplifier.jsx`). |
+| **Nurbol Halyk** | **SQL Database CRUD, External API, Audio & Testing:** Relational SQL schema & dual PostgreSQL/SQLite layer (`server/db.js`), full Study Library CRUD (`StudyMaterialLibrary.jsx`, `StudyMaterialCard.jsx`, `/api/materials`), External Dictionary API (`server/dictionaryService.js`, `WordHelper.jsx`) & live Web Speech read-aloud (`AudioSupport.jsx`), and 12-case automated test suite (`server/tests/api.test.js`, `TESTING.md`). |
 
 ---
 

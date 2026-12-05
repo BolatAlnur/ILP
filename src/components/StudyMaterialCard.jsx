@@ -7,7 +7,8 @@ export default function StudyMaterialCard({
   onDelete,
   onToggle,
   onNavigate,
-  onSimplifyMaterial
+  onSimplifyMaterial,
+  onListenMaterial
 }) {
   const cardClasses = ['card'];
   if (item.isSimplified) {
@@ -85,7 +86,9 @@ export default function StudyMaterialCard({
             <button
               type="button"
               className="icon-btn"
-              onClick={() => onNavigate('audio')}
+              onClick={() =>
+                onListenMaterial ? onListenMaterial(item) : onNavigate('audio')
+              }
               aria-label={`Listen to ${item.title}`}
             >
               Audio

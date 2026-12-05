@@ -2,7 +2,12 @@ import React, { useState, useEffect, useCallback } from 'react';
 import StudyMaterialCard from './StudyMaterialCard';
 import { API_BASE_URL, apiFetch } from '../api';
 
-export default function StudyMaterialLibrary({ onNavigate, onSimplifyMaterial, authUser }) {
+export default function StudyMaterialLibrary({
+  onNavigate,
+  onSimplifyMaterial,
+  onListenMaterial,
+  authUser
+}) {
   const [items, setItems] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [apiError, setApiError] = useState(null);
@@ -634,6 +639,7 @@ export default function StudyMaterialLibrary({ onNavigate, onSimplifyMaterial, a
                     onToggle={handleToggle}
                     onNavigate={onNavigate}
                     onSimplifyMaterial={onSimplifyMaterial}
+                    onListenMaterial={onListenMaterial}
                   />
                 ))}
               </div>

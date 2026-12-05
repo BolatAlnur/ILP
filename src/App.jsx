@@ -5,6 +5,7 @@ import FeatureCard from './components/FeatureCard';
 import StudyMaterialLibrary from './components/StudyMaterialLibrary';
 import WordHelper from './components/WordHelper';
 import AiSimplifier from './components/AiSimplifier';
+import AudioSupport from './components/AudioSupport';
 import AuthForm from './components/AuthForm';
 import Footer from './components/Footer';
 import { API_BASE_URL, apiFetch, getStoredToken, setStoredToken, clearStoredToken } from './api';
@@ -55,10 +56,9 @@ const CORE_FEATURES = [
 export default function App() {
   const [activePage, setActivePage] = useState('home');
   const [paperTint, setPaperTint] = useState('cream');
-  const [playbackSpeed, setPlaybackSpeed] = useState('1.0x');
-  const [activeHighlightIndex, setActiveHighlightIndex] = useState(2);
   const [lineSpacingDemo, setLineSpacingDemo] = useState('1.8');
   const [selectedMaterialForAi, setSelectedMaterialForAi] = useState(null);
+  const [selectedMaterialForAudio, setSelectedMaterialForAudio] = useState(null);
   const [selectedWordForLookup, setSelectedWordForLookup] = useState('');
 
   // Homepage quick feedback form state
@@ -136,6 +136,11 @@ export default function App() {
     handleNavigate('simplification');
   };
 
+  const handleListenMaterial = (material) => {
+    setSelectedMaterialForAudio(material);
+    handleNavigate('audio');
+  };
+
   const handleLookupWord = (word) => {
     setSelectedWordForLookup(word);
     handleNavigate('words');
@@ -147,20 +152,6 @@ export default function App() {
     setFeedbackSent(true);
     setFeedback({ name: '', role: 'Student', message: '' });
   };
-
-  const sampleWords = [
-    'Cellular',
-    'respiration',
-    'converts',
-    'glucose',
-    'into',
-    'usable',
-    'ATP',
-    'energy',
-    'inside',
-    'the',
-    'mitochondria.'
-  ];
 
   return (
     <div className={`app-shell theme-${paperTint}`}>
@@ -239,7 +230,7 @@ export default function App() {
                 </button>
               </div>
 
-              <div className="card-grid two-col">
+              <div className="card-grid-2">
                 {CORE_FEATURES.map((feature) => (
                   <FeatureCard
                     key={feature.id}
@@ -380,121 +371,7 @@ export default function App() {
 
         {/* ==================== 3. AUDIO SUPPORT VIEW ==================== */}
         {activePage === 'audio' && (
-          <div>
-            <section className="hero-section">
-              <div className="hero-grid">
-                <div className="hero-content">
-                  <span className="hero-badge">Lead Author: Nurbol Halyk &bull; Dual-Coding Audio</span>
-                  <h1>AI Audio Explanations &amp; Read-Aloud Sync</h1>
-                  <p className="hero-lead">
-                    Listening while following highlighted text engages both visual and auditory
-                    pathways simultaneously. Click any word below or step through the sentence to
-                    preview synchronized word tracking.
-                  </p>
-                </div>
-                <div className="hero-visual">
-                  <img
-                    src="/images/audio-learning-headset.svg"
-                    alt="Illustration of headphones and synchronized audio soundwaves"
-                    width="480"
-                    height="340"
-                  />
-                </div>
-              </div>
-            </section>
-
-            <section className="section-block">
-              <div className="form-panel">
-                <div className="section-header">
-                  <div>
-                    <span className="section-tag">Interactive Word-Sync Simulator</span>
-                    <h2>Synchronized Read-Aloud Preview</h2>
-                  </div>
-                  <div className="cta-group" style={{ marginTop: 0 }}>
-                    {['0.75x', '1.0x', '1.25x'].map((speed) => (
-                      <button
-                        key={speed}
-                        type="button"
-                        className={`btn btn-sm ${
-                          playbackSpeed === speed ? 'btn-primary' : 'btn-outline'
-                        }`}
-                        onClick={() => setPlaybackSpeed(speed)}
-                      >
-                        Speed: {speed}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <p className="text-muted">
-                  Click on any word below or use the step buttons to simulate real-time TTS word
-                  highlighting at <strong>{playbackSpeed}</strong> cadence:
-                </p>
-
-                <div
-                  style={{
-                    padding: '1.5rem',
-                    background: 'var(--bg-elevated)',
-                    borderRadius: 'var(--radius-md)',
-                    border: '1px solid var(--border-color)',
-                    fontSize: '1.3rem',
-                    lineHeight: '2',
-                    display: 'flex',
-                    flexWrap: 'wrap',
-                    gap: '0.55rem'
-                  }}
-                >
-                  {sampleWords.map((word, index) => {
-                    const isCurrent = index === activeHighlightIndex;
-                    return (
-                      <button
-                        key={word + index}
-                        type="button"
-                        onClick={() => setActiveHighlightIndex(index)}
-                        style={{
-                          padding: '0.2rem 0.6rem',
-                          borderRadius: '6px',
-                          border: isCurrent
-                            ? '2px solid var(--brand-primary)'
-                            : '1px solid transparent',
-                          background: isCurrent ? 'var(--brand-accent-light)' : 'transparent',
-                          color: 'var(--text-primary)',
-                          fontWeight: isCurrent ? 800 : 500,
-                          fontSize: 'inherit',
-                          cursor: 'pointer'
-                        }}
-                      >
-                        {word}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <div className="cta-group" style={{ marginTop: '1.25rem' }}>
-                  <button
-                    type="button"
-                    className="btn btn-outline btn-sm"
-                    onClick={() =>
-                      setActiveHighlightIndex((prev) =>
-                        prev > 0 ? prev - 1 : sampleWords.length - 1
-                      )
-                    }
-                  >
-                    &larr; Previous Word
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-sm"
-                    onClick={() =>
-                      setActiveHighlightIndex((prev) => (prev + 1) % sampleWords.length)
-                    }
-                  >
-                    Next Word &rarr;
-                  </button>
-                </div>
-              </div>
-            </section>
-          </div>
+          <AudioSupport initialMaterial={selectedMaterialForAudio} />
         )}
 
         {/* ==================== 4. VISUAL TOOLS VIEW ==================== */}
@@ -587,6 +464,7 @@ export default function App() {
           <StudyMaterialLibrary
             onNavigate={handleNavigate}
             onSimplifyMaterial={handleSimplifyMaterial}
+            onListenMaterial={handleListenMaterial}
             authUser={authUser}
           />
         )}
@@ -621,44 +499,99 @@ export default function App() {
             </section>
 
             <section className="section-block">
-              <h2>Team Member Responsibilities (Lab 1 &rarr; Endterm Full-Stack)</h2>
+              <h2>Team Member Responsibilities (Equal Endterm Division)</h2>
               <div className="card-grid">
                 <article className="card">
-                  <div className="card-badges">
-                    <span className="badge badge-primary">Team Lead &amp; UI Architecture</span>
+                  <div>
+                    <div className="badge-row">
+                      <span className="badge">Frontend, Deployment &amp; Docs</span>
+                    </div>
+                    <h3>Bolat Alnur</h3>
+                    <ul className="feature-list">
+                      <li>
+                        <strong>UI &amp; Accessibility:</strong> Dyslexia-friendly CSS system,
+                        paper-tint comfort bar, <code>Header.jsx</code>, <code>HeroSection.jsx</code>,
+                        and Visual Reading Tools.
+                      </li>
+                      <li>
+                        <strong>Frontend–Backend Integration:</strong> Built centralized API client
+                        (<code>src/api.js</code>), live <code>/api/status</code> &amp; PostgreSQL
+                        status indicator, and session state in <code>App.jsx</code>.
+                      </li>
+                      <li>
+                        <strong>Cloud Deployment:</strong> Configured <code>render.yaml</code> and{' '}
+                        <code>vercel.json</code> to deploy Frontend, Backend, and PostgreSQL on
+                        Render.
+                      </li>
+                      <li>
+                        <strong>Documentation &amp; Secrets:</strong> Maintained{' '}
+                        <code>.gitignore</code> secret protection and complete <code>README.md</code>{' '}
+                        (setup, env vars, API routes, test credentials).
+                      </li>
+                    </ul>
                   </div>
-                  <h3>Bolat Alnur</h3>
-                  <p>
-                    Designed the dyslexia-friendly CSS design system, reading comfort bar,{' '}
-                    <code>Header.jsx</code>, <code>HeroSection.jsx</code>, Visual Reading Tools, and
-                    cloud deployment integration.
-                  </p>
                 </article>
 
                 <article className="card">
-                  <div className="card-badges">
-                    <span className="badge badge-secondary">AI Simplification, JWT Auth &amp; Security</span>
+                  <div>
+                    <div className="badge-row">
+                      <span className="badge badge-warning">JWT Auth, RBAC &amp; AI Feature</span>
+                    </div>
+                    <h3>Usser Aidana</h3>
+                    <ul className="feature-list">
+                      <li>
+                        <strong>SQL Registration &amp; Login:</strong> Implemented real{' '}
+                        <code>POST /api/auth/register</code> and <code>POST /api/auth/login</code>{' '}
+                        with <code>bcryptjs</code> password hashing.
+                      </li>
+                      <li>
+                        <strong>JWT Middleware &amp; Protected Routes:</strong> Built{' '}
+                        <code>server/authMiddleware.js</code> verifying Bearer tokens (
+                        <code>expiresIn: 1h</code>) across protected backend routes.
+                      </li>
+                      <li>
+                        <strong>2-Role Permissions (RBAC):</strong> Separated <code>student</code>{' '}
+                        and <code>instructor</code> access on <code>/api/auth/users</code>,{' '}
+                        <code>DELETE /api/materials/:id</code>, and <code>AuthForm.jsx</code>.
+                      </li>
+                      <li>
+                        <strong>Backend AI Integration:</strong> Built{' '}
+                        <code>server/aiService.js</code> (<code>Transformers.js</code> / Hugging
+                        Face), <code>POST /api/ai/simplify</code>, and <code>AiSimplifier.jsx</code>.
+                      </li>
+                    </ul>
                   </div>
-                  <h3>Usser Aidana</h3>
-                  <p>
-                    Built the backend AI Text Simplification engine (<code>server/aiService.js</code>,{' '}
-                    <code>AiSimplifier.jsx</code>), real SQL registration/login with{' '}
-                    <code>bcryptjs</code> + JWT Bearer middleware (<code>server/authMiddleware.js</code>,{' '}
-                    <code>AuthForm.jsx</code>), role-based access control, and automated API tests.
-                  </p>
                 </article>
 
                 <article className="card">
-                  <div className="card-badges">
-                    <span className="badge badge-accent">SQL CRUD Library &amp; External API</span>
+                  <div>
+                    <div className="badge-row">
+                      <span className="badge badge-success">SQL CRUD, External API &amp; Testing</span>
+                    </div>
+                    <h3>Nurbol Halyk</h3>
+                    <ul className="feature-list">
+                      <li>
+                        <strong>SQL Database &amp; Schema:</strong> Designed relational{' '}
+                        <code>users</code> &amp; <code>materials</code> tables and dual
+                        PostgreSQL/SQLite layer (<code>server/db.js</code>).
+                      </li>
+                      <li>
+                        <strong>Study Library CRUD:</strong> Implemented validated{' '}
+                        <code>GET/POST/PUT/PATCH/DELETE /api/materials</code>,{' '}
+                        <code>StudyMaterialLibrary.jsx</code>, and <code>StudyMaterialCard.jsx</code>.
+                      </li>
+                      <li>
+                        <strong>External API &amp; Audio:</strong> Built Free Dictionary / Datamuse
+                        service (<code>server/dictionaryService.js</code>, <code>WordHelper.jsx</code>)
+                        and Web Speech read-aloud (<code>AudioSupport.jsx</code>).
+                      </li>
+                      <li>
+                        <strong>Automated Testing:</strong> Created 12-case test suite (
+                        <code>server/tests/api.test.js</code>) for auth, CRUD, validation &amp;
+                        API/AI failures, documented in <code>TESTING.md</code>.
+                      </li>
+                    </ul>
                   </div>
-                  <h3>Nurbol Halyk</h3>
-                  <p>
-                    Built the synchronized Audio Read-Aloud simulator,{' '}
-                    <code>StudyMaterialCard.jsx</code>, <code>StudyMaterialLibrary.jsx</code>{' '}
-                    connected to SQL CRUD endpoints, and the Free Dictionary API{' '}
-                    <code>WordHelper.jsx</code> integration.
-                  </p>
                 </article>
               </div>
             </section>
