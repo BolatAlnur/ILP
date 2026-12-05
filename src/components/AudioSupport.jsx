@@ -4,32 +4,80 @@ import { API_BASE_URL } from '../api';
 const DEFAULT_PASSAGE =
   'Cellular respiration converts glucose into usable ATP energy inside the mitochondria. Listening while following highlighted text helps readers with dyslexia stay focused and absorb academic concepts.';
 
+const ACCENT_OPTIONS = [
+  { id: 'en-US', label: 'Natural American English (US)' },
+  { id: 'en-GB', label: 'Natural British English (UK)' },
+  { id: 'en-AU', label: 'Natural Australian English (AU)' }
+];
+
 function getMaterialPassage(material) {
   if (!material) return DEFAULT_PASSAGE;
   if (material.excerpt) return material.excerpt;
   return `${material.title} is a ${material.readingLevel.toLowerCase()} level university study module in ${material.subject} taking approximately ${material.estimatedMinutes} minutes to complete.`;
 }
 
-function tokenizeWordsWithOffsets(text) {
-  const result = [];
-  const regex = /\S+/g;
-  let match;
-  while ((match = regex.exec(text)) !== null) {
-    result.push({
-      word: match[0],
-      start: match.index,
-      end: match.index + match[0].length
-    });
+function buildSegments(text) {
+  const cleaned = String(text || '').replace(/\s+/g, ' ').trim();
+  if (!cleaned) return { words: [], segments: [] };
+
+  const rawSentences = cleaned.split(/(?<=[.!?])\s+/).filter(Boolean);
+  const words = [];
+  const segments = [];
+
+  for (const sentence of rawSentences) {
+    const sentenceWords = sentence.split(/\s+/).filter(Boolean);
+    // Keep chunks under ~160 chars for instant TTS response and smooth word sync
+    let chunkWords = [];
+    let chunkLen = 0;
+
+    const flushChunk = () => {
+      if (chunkWords.length === 0) return;
+      const startIndex = words.length;
+      chunkWords.forEach((w) => words.push(w));
+      const endIndex = words.length - 1;
+      segments.push({
+        text: chunkWords.join(' '),
+        startIndex,
+        endIndex
+      });
+      chunkWords = [];
+      chunkLen = 0;
+    };
+
+    for (const w of sentenceWords) {
+      if (chunkWords.length > 0 && chunkLen + 1 + w.length > 160) {
+        flushChunk();
+      }
+      chunkWords.push(w);
+      chunkLen += (chunkLen > 0 ? 1 : 0) + w.length;
+    }
+    flushChunk();
   }
-  return result;
+
+  return { words, segments };
+}
+
+function pickBestEnglishBrowserVoice() {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return null;
+  const voices = window.speechSynthesis.getVoices() || [];
+  const english = voices.filter((v) => /^en[-_]/i.test(v.lang));
+  if (english.length === 0) return null;
+
+  const score = (v) => {
+    const name = `${v.name} ${v.lang}`.toLowerCase();
+    let s = 0;
+    if (/natural|neural|online/.test(name)) s += 100;
+    if (/google us english|google uk english/.test(name)) s += 90;
+    if (/aria|jenny|guy|samantha|ava|daniel|libby|sonia/.test(name)) s += 70;
+    if (/en-us|en_us/.test(name)) s += 20;
+    if (/en-gb|en_gb/.test(name)) s += 15;
+    return s;
+  };
+
+  return [...english].sort((a, b) => score(b) - score(a))[0];
 }
 
 export default function AudioSupport({ initialMaterial = null }) {
-  const speechSupported =
-    typeof window !== 'undefined' &&
-    'speechSynthesis' in window &&
-    typeof window.SpeechSynthesisUtterance !== 'undefined';
-
   const [materials, setMaterials] = useState([]);
   const [selectedMaterialId, setSelectedMaterialId] = useState(
     initialMaterial ? String(initialMaterial.id) : ''
@@ -37,37 +85,41 @@ export default function AudioSupport({ initialMaterial = null }) {
   const [passageText, setPassageText] = useState(
     initialMaterial ? getMaterialPassage(initialMaterial) : DEFAULT_PASSAGE
   );
+  const [accent, setAccent] = useState('en-US');
   const [playbackSpeed, setPlaybackSpeed] = useState(1.0);
-  const [voices, setVoices] = useState([]);
-  const [selectedVoiceUri, setSelectedVoiceUri] = useState('');
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [isPaused, setIsPaused] = useState(false);
+  const [isLoadingAudio, setIsLoadingAudio] = useState(false);
   const [activeHighlightIndex, setActiveHighlightIndex] = useState(0);
   const [statusMessage, setStatusMessage] = useState('');
 
-  const fallbackTimerRef = useRef(null);
-  const boundarySeenRef = useRef(false);
+  const audioRef = useRef(null);
+  const playbackRunIdRef = useRef(0);
+  const speedRef = useRef(playbackSpeed);
+  speedRef.current = playbackSpeed;
 
-  const wordTokens = useMemo(() => tokenizeWordsWithOffsets(passageText), [passageText]);
+  const { words, segments } = useMemo(() => buildSegments(passageText), [passageText]);
 
-  const clearFallbackTimer = () => {
-    if (fallbackTimerRef.current) {
-      clearInterval(fallbackTimerRef.current);
-      fallbackTimerRef.current = null;
+  const stopAllAudio = () => {
+    playbackRunIdRef.current += 1;
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current.onended = null;
+      audioRef.current.onerror = null;
+      audioRef.current.ontimeupdate = null;
+      audioRef.current.src = '';
+      audioRef.current = null;
     }
-  };
-
-  const stopSpeech = () => {
-    clearFallbackTimer();
-    if (speechSupported) {
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       window.speechSynthesis.cancel();
     }
     setIsPlaying(false);
     setIsPaused(false);
+    setIsLoadingAudio(false);
   };
 
-  // Load study materials from backend SQL database
+  // Load study materials from SQL backend
   useEffect(() => {
     let isMounted = true;
     fetch(`${API_BASE_URL}/materials`)
@@ -84,168 +136,206 @@ export default function AudioSupport({ initialMaterial = null }) {
 
     return () => {
       isMounted = false;
+      stopAllAudio();
     };
   }, [initialMaterial]);
 
   // Update when navigated from a Study Library card's "Audio" button
   useEffect(() => {
     if (initialMaterial) {
-      stopSpeech();
+      stopAllAudio();
       setSelectedMaterialId(String(initialMaterial.id));
       setPassageText(getMaterialPassage(initialMaterial));
       setActiveHighlightIndex(0);
-      setStatusMessage(`Loaded "${initialMaterial.title}" for audio read-aloud.`);
+      setStatusMessage(`Loaded "${initialMaterial.title}". Press Play Read-Aloud to listen.`);
     }
   }, [initialMaterial]);
 
-  // Load browser speech synthesis voices
-  useEffect(() => {
-    if (!speechSupported) return undefined;
+  const buildTtsUrl = (textToSpeak, chosenAccent = accent) =>
+    `${API_BASE_URL}/audio/tts?text=${encodeURIComponent(textToSpeak)}&accent=${encodeURIComponent(
+      chosenAccent
+    )}`;
 
-    const loadVoices = () => {
-      const available = window.speechSynthesis.getVoices() || [];
-      const englishVoices = available.filter((v) => /^en/i.test(v.lang));
-      const list = englishVoices.length > 0 ? englishVoices : available;
-      setVoices(list);
-      if (list.length > 0) {
-        setSelectedVoiceUri((prev) => prev || list[0].voiceURI);
-      }
-    };
-
-    loadVoices();
-    window.speechSynthesis.onvoiceschanged = loadVoices;
-
-    return () => {
-      clearFallbackTimer();
-      window.speechSynthesis.cancel();
-      window.speechSynthesis.onvoiceschanged = null;
-    };
-  }, [speechSupported]);
-
-  const getSelectedVoice = () =>
-    voices.find((v) => v.voiceURI === selectedVoiceUri) || null;
-
-  const speakSingleWord = (index) => {
-    const token = wordTokens[index];
-    if (!token) return;
-    setActiveHighlightIndex(index);
-
-    if (!speechSupported) {
-      setStatusMessage('Your browser does not support Web Speech synthesis.');
+  const speakFallbackBrowserEnglish = (textToSpeak) => {
+    const voice = pickBestEnglishBrowserVoice();
+    if (!voice) {
+      setStatusMessage(
+        'Could not reach native English audio server, and no native English voice is installed in this browser.'
+      );
       return;
     }
-
-    stopSpeech();
-    const cleanWord = token.word.replace(/^[^\w]+|[^\w]+$/g, '') || token.word;
-    const utterance = new window.SpeechSynthesisUtterance(cleanWord);
-    utterance.rate = playbackSpeed;
-    utterance.lang = 'en-US';
-    const voice = getSelectedVoice();
-    if (voice) utterance.voice = voice;
-
-    setStatusMessage(`Pronouncing "${cleanWord}" at ${playbackSpeed}x speed.`);
+    const utterance = new window.SpeechSynthesisUtterance(textToSpeak);
+    utterance.voice = voice;
+    utterance.lang = voice.lang || 'en-US';
+    utterance.rate = speedRef.current;
+    utterance.onend = () => {
+      setIsPlaying(false);
+      setIsPaused(false);
+    };
     window.speechSynthesis.speak(utterance);
   };
 
-  const handlePlay = (startIndex = 0) => {
-    const cleanText = passageText.trim();
-    if (!cleanText || wordTokens.length === 0) {
+  const speakSingleWord = async (index) => {
+    const rawWord = words[index];
+    if (!rawWord) return;
+    const cleanWord = rawWord.replace(/^[^\w'-]+|[^\w'-]+$/g, '') || rawWord;
+
+    stopAllAudio();
+    const runId = playbackRunIdRef.current;
+    setActiveHighlightIndex(index);
+    setIsLoadingAudio(true);
+    setStatusMessage(`Pronouncing "${cleanWord}" (${accent})...`);
+
+    try {
+      const audio = new Audio(buildTtsUrl(cleanWord));
+      audio.playbackRate = speedRef.current;
+      audioRef.current = audio;
+
+      audio.onplaying = () => {
+        if (playbackRunIdRef.current !== runId) return;
+        setIsLoadingAudio(false);
+        setIsPlaying(true);
+      };
+
+      audio.onended = () => {
+        if (playbackRunIdRef.current !== runId) return;
+        setIsPlaying(false);
+        setIsLoadingAudio(false);
+        setStatusMessage(`Pronounced "${cleanWord}".`);
+      };
+
+      audio.onerror = () => {
+        if (playbackRunIdRef.current !== runId) return;
+        setIsLoadingAudio(false);
+        setIsPlaying(false);
+        speakFallbackBrowserEnglish(cleanWord);
+      };
+
+      await audio.play();
+    } catch {
+      if (playbackRunIdRef.current !== runId) return;
+      setIsLoadingAudio(false);
+      setIsPlaying(false);
+      speakFallbackBrowserEnglish(cleanWord);
+    }
+  };
+
+  const playSegmentAt = async (segIndex, runId) => {
+    if (playbackRunIdRef.current !== runId) return;
+    if (segIndex >= segments.length) {
+      setIsPlaying(false);
+      setIsPaused(false);
+      setIsLoadingAudio(false);
+      setStatusMessage('Finished reading the study passage.');
+      return;
+    }
+
+    const segment = segments[segIndex];
+    const segWords = words.slice(segment.startIndex, segment.endIndex + 1);
+    const weights = segWords.map((w) => Math.max(2, w.length));
+    const totalWeight = weights.reduce((acc, val) => acc + val, 0);
+
+    setActiveHighlightIndex(segment.startIndex);
+    setIsLoadingAudio(true);
+
+    const audio = new Audio(buildTtsUrl(segment.text));
+    audio.playbackRate = speedRef.current;
+    audioRef.current = audio;
+
+    audio.onplaying = () => {
+      if (playbackRunIdRef.current !== runId) return;
+      setIsLoadingAudio(false);
+      setIsPlaying(true);
+      setIsPaused(false);
+      setStatusMessage(`Reading aloud in ${accent} at ${speedRef.current}x speed...`);
+    };
+
+    audio.ontimeupdate = () => {
+      if (playbackRunIdRef.current !== runId) return;
+      if (!audio.duration || Number.isNaN(audio.duration) || audio.duration <= 0) return;
+
+      const progress = Math.min(0.999, Math.max(0, audio.currentTime / audio.duration));
+      const targetWeight = progress * totalWeight;
+
+      let cumulative = 0;
+      let localIdx = segWords.length - 1;
+      for (let i = 0; i < weights.length; i += 1) {
+        cumulative += weights[i];
+        if (targetWeight <= cumulative) {
+          localIdx = i;
+          break;
+        }
+      }
+      setActiveHighlightIndex(segment.startIndex + localIdx);
+    };
+
+    audio.onended = () => {
+      if (playbackRunIdRef.current !== runId) return;
+      playSegmentAt(segIndex + 1, runId);
+    };
+
+    audio.onerror = () => {
+      if (playbackRunIdRef.current !== runId) return;
+      setIsLoadingAudio(false);
+      setIsPlaying(false);
+      speakFallbackBrowserEnglish(segment.text);
+    };
+
+    try {
+      await audio.play();
+    } catch {
+      if (playbackRunIdRef.current !== runId) return;
+      setIsLoadingAudio(false);
+      setIsPlaying(false);
+      speakFallbackBrowserEnglish(segment.text);
+    }
+  };
+
+  const handlePlay = () => {
+    if (segments.length === 0) {
       setStatusMessage('Enter or select a study passage to read aloud.');
       return;
     }
 
-    if (!speechSupported) {
-      setStatusMessage(
-        'Audio playback requires a browser with Web Speech API (Chrome, Edge, Safari, or Firefox).'
-      );
-      return;
-    }
-
-    // Resume if paused
-    if (isPaused && window.speechSynthesis.paused) {
-      window.speechSynthesis.resume();
+    // Resume paused HTML5 audio immediately
+    if (isPaused && audioRef.current) {
+      audioRef.current.playbackRate = speedRef.current;
+      audioRef.current.play().catch(() => {});
       setIsPaused(false);
       setIsPlaying(true);
-      setStatusMessage('Resumed audio read-aloud.');
+      setStatusMessage(`Resumed reading at ${speedRef.current}x speed.`);
       return;
     }
 
-    stopSpeech();
-
-    const safeStart = Math.max(0, Math.min(startIndex, wordTokens.length - 1));
-    const startOffset = wordTokens[safeStart].start;
-    const sliceText = passageText.slice(startOffset);
-
-    const utterance = new window.SpeechSynthesisUtterance(sliceText);
-    utterance.rate = playbackSpeed;
-    utterance.lang = 'en-US';
-    const voice = getSelectedVoice();
-    if (voice) utterance.voice = voice;
-
-    boundarySeenRef.current = false;
-    setActiveHighlightIndex(safeStart);
-    setIsPlaying(true);
-    setIsPaused(false);
-    setStatusMessage(`Reading aloud at ${playbackSpeed}x speed...`);
-
-    utterance.onboundary = (event) => {
-      if (typeof event.charIndex !== 'number') return;
-      boundarySeenRef.current = true;
-      clearFallbackTimer();
-      const absoluteChar = startOffset + event.charIndex;
-      const foundIndex = wordTokens.findIndex(
-        (t) => absoluteChar >= t.start && absoluteChar <= t.end
-      );
-      if (foundIndex !== -1) {
-        setActiveHighlightIndex(foundIndex);
-      }
-    };
-
-    utterance.onend = () => {
-      clearFallbackTimer();
-      setIsPlaying(false);
-      setIsPaused(false);
-      setStatusMessage('Finished reading the study passage.');
-    };
-
-    utterance.onerror = (event) => {
-      clearFallbackTimer();
-      setIsPlaying(false);
-      setIsPaused(false);
-      if (event.error !== 'interrupted' && event.error !== 'canceled') {
-        setStatusMessage(`Audio playback error: ${event.error || 'unknown error'}.`);
-      }
-    };
-
-    window.speechSynthesis.speak(utterance);
-
-    // Fallback word highlighter in case a voice does not emit boundary events
-    const approxMsPerWord = Math.round(370 / playbackSpeed);
-    let currentIdx = safeStart;
-    fallbackTimerRef.current = setInterval(() => {
-      if (boundarySeenRef.current || window.speechSynthesis.paused) return;
-      currentIdx += 1;
-      if (currentIdx >= wordTokens.length) {
-        clearFallbackTimer();
-        return;
-      }
-      setActiveHighlightIndex(currentIdx);
-    }, approxMsPerWord);
+    stopAllAudio();
+    const runId = playbackRunIdRef.current;
+    setStatusMessage(`Loading natural ${accent} English audio...`);
+    playSegmentAt(0, runId);
   };
 
   const handlePause = () => {
-    if (!speechSupported || !isPlaying) return;
-    if (window.speechSynthesis.speaking && !window.speechSynthesis.paused) {
-      window.speechSynthesis.pause();
-      setIsPaused(true);
+    if (audioRef.current && isPlaying) {
+      audioRef.current.pause();
       setIsPlaying(false);
-      setStatusMessage('Audio paused. Click Play to resume.');
+      setIsPaused(true);
+      setStatusMessage('Audio paused. Press Play to resume.');
+    }
+  };
+
+  const handleSpeedChange = (nextSpeed) => {
+    setPlaybackSpeed(nextSpeed);
+    speedRef.current = nextSpeed;
+    if (audioRef.current) {
+      audioRef.current.playbackRate = nextSpeed;
+    }
+    if (isPlaying) {
+      setStatusMessage(`Playback speed updated to ${nextSpeed}x.`);
     }
   };
 
   const handleMaterialChange = (e) => {
     const id = e.target.value;
-    stopSpeech();
+    stopAllAudio();
     setSelectedMaterialId(id);
     setActiveHighlightIndex(0);
     if (!id) return;
@@ -256,24 +346,18 @@ export default function AudioSupport({ initialMaterial = null }) {
     }
   };
 
-  const handleSpeedChange = (nextSpeed) => {
-    setPlaybackSpeed(nextSpeed);
-    if (isPlaying) {
-      handlePlay(activeHighlightIndex);
-    }
-  };
-
   return (
     <div>
       <section className="hero-section">
         <div className="hero-grid">
           <div className="hero-content">
-            <span className="hero-badge">Web Speech API &bull; Synchronized Audio Read-Aloud</span>
+            <span className="hero-badge">Native English Cloud TTS &bull; Synchronized Read-Aloud</span>
             <h1>AI Audio Explanations &amp; Read-Aloud Sync</h1>
             <p className="hero-lead">
-              Listening while following highlighted text engages both visual and auditory pathways
-              simultaneously. Choose any study material from our SQL library, press{' '}
-              <strong>Play Read-Aloud</strong>, or click any word to hear it pronounced immediately.
+              Listen to crystal-clear, accent-free native English narration streamed through our
+              Express backend (<code>GET /api/audio/tts</code>) with synchronized word-by-word
+              highlighting. Choose any study pack from our SQL library or click any individual word
+              to hear its pronunciation.
             </p>
           </div>
           <div className="hero-visual">
@@ -291,7 +375,7 @@ export default function AudioSupport({ initialMaterial = null }) {
         <div className="form-panel">
           <div className="section-header">
             <div>
-              <span className="section-tag">Live Browser Text-to-Speech</span>
+              <span className="section-tag">Native English Narrator (No OS Accent)</span>
               <h2>Synchronized Read-Aloud Player</h2>
             </div>
             <div className="cta-group" style={{ marginTop: 0 }}>
@@ -309,13 +393,6 @@ export default function AudioSupport({ initialMaterial = null }) {
               ))}
             </div>
           </div>
-
-          {!speechSupported && (
-            <div className="status-banner error" role="alert">
-              Web Speech Synthesis is not supported in this browser. Please open LexiLearn in
-              Chrome, Edge, Safari, or Firefox to hear audio playback.
-            </div>
-          )}
 
           {statusMessage && (
             <div className="status-banner info" role="status">
@@ -341,26 +418,25 @@ export default function AudioSupport({ initialMaterial = null }) {
               </select>
             </div>
 
-            {voices.length > 0 && (
-              <div className="form-group">
-                <label htmlFor="audio-voice-select">Narrator Voice</label>
-                <select
-                  id="audio-voice-select"
-                  className="form-control"
-                  value={selectedVoiceUri}
-                  onChange={(e) => {
-                    stopSpeech();
-                    setSelectedVoiceUri(e.target.value);
-                  }}
-                >
-                  {voices.map((v) => (
-                    <option key={v.voiceURI} value={v.voiceURI}>
-                      {v.name} ({v.lang})
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
+            <div className="form-group">
+              <label htmlFor="audio-accent-select">Native English Voice Accent</label>
+              <select
+                id="audio-accent-select"
+                className="form-control"
+                value={accent}
+                onChange={(e) => {
+                  stopAllAudio();
+                  setAccent(e.target.value);
+                  setStatusMessage(`Switched narrator voice to ${e.target.value}.`);
+                }}
+              >
+                {ACCENT_OPTIONS.map((opt) => (
+                  <option key={opt.id} value={opt.id}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
 
           <div className="form-group">
@@ -371,7 +447,7 @@ export default function AudioSupport({ initialMaterial = null }) {
               className="form-control"
               value={passageText}
               onChange={(e) => {
-                stopSpeech();
+                stopAllAudio();
                 setSelectedMaterialId('');
                 setPassageText(e.target.value);
                 setActiveHighlightIndex(0);
@@ -383,16 +459,20 @@ export default function AudioSupport({ initialMaterial = null }) {
             <button
               type="button"
               className="btn btn-primary"
-              onClick={() => handlePlay(isPaused ? activeHighlightIndex : 0)}
-              disabled={!speechSupported || isPlaying}
+              onClick={handlePlay}
+              disabled={isPlaying || isLoadingAudio}
             >
-              {isPaused ? '▶ Resume Read-Aloud' : '▶ Play Read-Aloud'}
+              {isLoadingAudio
+                ? 'Loading Voice...'
+                : isPaused
+                ? '▶ Resume Read-Aloud'
+                : '▶ Play Read-Aloud'}
             </button>
             <button
               type="button"
               className="btn btn-secondary"
               onClick={handlePause}
-              disabled={!speechSupported || !isPlaying}
+              disabled={!isPlaying}
             >
               ⏸ Pause
             </button>
@@ -400,19 +480,20 @@ export default function AudioSupport({ initialMaterial = null }) {
               type="button"
               className="btn btn-outline"
               onClick={() => {
-                stopSpeech();
+                stopAllAudio();
                 setActiveHighlightIndex(0);
                 setStatusMessage('Playback stopped.');
               }}
-              disabled={!isPlaying && !isPaused}
+              disabled={!isPlaying && !isPaused && !isLoadingAudio}
             >
               ⏹ Stop
             </button>
           </div>
 
           <p className="text-muted">
-            Click any word below to hear its pronunciation, or press <strong>Play Read-Aloud</strong>{' '}
-            for synchronized word-by-word highlighting at <strong>{playbackSpeed}x</strong> speed:
+            Click any word below to hear its native English pronunciation, or press{' '}
+            <strong>Play Read-Aloud</strong> for synchronized word-by-word highlighting at{' '}
+            <strong>{playbackSpeed}x</strong> speed:
           </p>
 
           <div
@@ -428,11 +509,11 @@ export default function AudioSupport({ initialMaterial = null }) {
               gap: '0.45rem'
             }}
           >
-            {wordTokens.map((token, index) => {
+            {words.map((word, index) => {
               const isCurrent = index === activeHighlightIndex;
               return (
                 <button
-                  key={`${token.word}-${index}`}
+                  key={`${word}-${index}`}
                   type="button"
                   onClick={() => speakSingleWord(index)}
                   style={{
@@ -448,7 +529,7 @@ export default function AudioSupport({ initialMaterial = null }) {
                     cursor: 'pointer'
                   }}
                 >
-                  {token.word}
+                  {word}
                 </button>
               );
             })}
@@ -460,7 +541,7 @@ export default function AudioSupport({ initialMaterial = null }) {
               className="btn btn-outline btn-sm"
               onClick={() => {
                 const prev =
-                  activeHighlightIndex > 0 ? activeHighlightIndex - 1 : wordTokens.length - 1;
+                  activeHighlightIndex > 0 ? activeHighlightIndex - 1 : words.length - 1;
                 speakSingleWord(prev);
               }}
             >
@@ -470,7 +551,7 @@ export default function AudioSupport({ initialMaterial = null }) {
               type="button"
               className="btn btn-primary btn-sm"
               onClick={() => {
-                const next = (activeHighlightIndex + 1) % Math.max(1, wordTokens.length);
+                const next = (activeHighlightIndex + 1) % Math.max(1, words.length);
                 speakSingleWord(next);
               }}
             >

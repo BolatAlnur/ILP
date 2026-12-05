@@ -18,6 +18,7 @@ const {
 } = require('./validators');
 const { lookupWord, ExternalApiError } = require('./dictionaryService');
 const { simplifyStudyText, getAiInfo, AiServiceError } = require('./aiService');
+const { synthesizeEnglishSpeech, TtsServiceError } = require('./ttsService');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -479,6 +480,30 @@ app.get('/api/words/:word', async (req, res) => {
     }
     console.error('Unexpected dictionary error:', err);
     return res.status(500).json({ error: 'Unexpected server error.' });
+  }
+});
+
+// ==================== NATIVE ENGLISH AUDIO TTS ====================
+
+app.get('/api/audio/tts', async (req, res) => {
+  const text = typeof req.query.text === 'string' ? req.query.text.trim() : '';
+  const accent = typeof req.query.accent === 'string' ? req.query.accent.trim() : 'en-US';
+
+  if (!text) {
+    return res.status(400).json({ error: 'Query parameter "text" is required.' });
+  }
+
+  try {
+    const audioBuffer = await synthesizeEnglishSpeech({ text, accent });
+    res.setHeader('Content-Type', 'audio/mpeg');
+    res.setHeader('Cache-Control', 'public, max-age=900');
+    return res.send(audioBuffer);
+  } catch (err) {
+    if (err instanceof TtsServiceError) {
+      return res.status(err.status).json({ error: err.message });
+    }
+    console.error('Unexpected TTS error:', err);
+    return res.status(500).json({ error: 'Unexpected audio synthesis error.' });
   }
 });
 
