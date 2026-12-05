@@ -3,7 +3,8 @@
 **Full-Stack Web Application:** React (Vite) + Node.js/Express + SQL Database (PostgreSQL / SQLite) + JWT Authentication & RBAC (`student` / `instructor`) + External Dictionary API + Backend AI Study Text Simplifier.
 
 - **Repository Link:** `https://github.com/BolatAlnur/ILP` (branch `endterm`)
-- **Live Application URL:** *(Deploy via `render.yaml` — see [Section 6: Cloud Deployment](#6-cloud-deployment-frontend--backend--sql-database), then paste your live Render/Vercel URL here)*
+- **Live Application URL (Frontend):** `https://lexilearn-web.onrender.com`
+- **Live Backend API URL (Render + PostgreSQL):** `https://lexilearn-api-h5vq.onrender.com/api/status`
 
 ---
 

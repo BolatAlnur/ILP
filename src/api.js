@@ -14,8 +14,10 @@ function resolveApiBaseUrl() {
   if (cleaned.startsWith('/') || /^https?:\/\//i.test(cleaned)) {
     return cleaned.endsWith('/api') ? cleaned : `${cleaned}/api`;
   }
-  // Handles Render Blueprint `fromService` host values (e.g. "lexilearn-api.onrender.com")
-  return `https://${cleaned}/api`;
+  // Handles Render Blueprint `fromService` host values:
+  // Render returns a bare internal slug like "lexilearn-api-h5vq" without ".onrender.com".
+  const host = cleaned.includes('.') ? cleaned : `${cleaned}.onrender.com`;
+  return `https://${host}/api`;
 }
 
 export const API_BASE_URL = resolveApiBaseUrl();
